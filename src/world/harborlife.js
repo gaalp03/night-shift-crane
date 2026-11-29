@@ -359,6 +359,8 @@ export class Seabirds {
   update(dt, t, wind) {
     if (!this.visible) return;
     const S = this.scale;
+    // (the birds feel the wind smoothed: a gust leans them over, it never jerks them sideways)
+    this.wx = damp(this.wx || 0, wind ? wind.x : 0, 0.8, dt);
     // the hitching gull's perch rides with the spreader (and so does its landing approach)
     const hp = this.hitchP;
     if (hp) {
@@ -372,20 +374,33 @@ export class Seabirds {
       b.prev.copy(b.pos);
       let flapping = false;
       if (b.mode === 'soar') {
+        // joining the loop from a flight: the loop is laid through where it is, along its heading
+        // (no jump, no sudden turn)
+        if (b.join) {
+          b.join = false;
+          const d = b.lastD;
+          let ux = d ? d.x : Math.sin(b.yaw);
+          let uz = d ? d.z : Math.cos(b.yaw);
+          const L = Math.hypot(ux, uz) || 1;
+          ux /= L;
+          uz /= L;
+          b.ph = b.w >= 0 ? Math.atan2(-ux, uz / 0.75) : Math.atan2(ux, -uz / 0.75);
+          const r0 = b.rad * (1 + 0.2 * Math.sin(b.ph * 2 + i * 1.7) + 0.08 * Math.sin(b.ph * 3.1 + i));
+          b.cx = b.pos.x - Math.cos(b.ph) * r0 - this.wx * 1.5;
+          b.cz = b.pos.z - Math.sin(b.ph) * r0 * 0.75;
+          b.h = b.pos.y - Math.sin(t * 0.37 + i) * 1.2;
+          b.soarOff.set(0, 0, 0);
+        }
         b.ph += b.w * dt;
         // never a perfect circle: the loop breathes in and out and wanders downwind; it sinks a little
         // while it glides and climbs back on the beats
         const r = b.rad * (1 + 0.2 * Math.sin(b.ph * 2 + i * 1.7) + 0.08 * Math.sin(b.ph * 3.1 + i));
-        b.cx += (wind ? wind.x * 0.15 : 0) * dt + Math.sin(t * 0.07 + i) * 0.25 * dt;
+        b.cx += this.wx * 0.15 * dt + Math.sin(t * 0.07 + i) * 0.25 * dt;
         b.cz += Math.cos(t * 0.05 + i * 2) * 0.25 * dt;
-        b.vy = damp(b.vy || 0, b.flapAmp > 0.5 ? 0.55 : -0.22, 1.2, dt);
-        b.h = clamp(b.h + b.vy * dt, 9, 27);
-        _bf.set(b.cx + Math.cos(b.ph) * r + (wind ? wind.x * 1.5 : 0), b.h + Math.sin(t * 0.37 + i) * 1.2, b.cz + Math.sin(b.ph) * r * 0.75);
-        // (joining the loop from a flight: start where it is and blend onto the loop, no jump)
-        if (b.join) {
-          b.soarOff.subVectors(b.pos, _bf);
-          b.join = false;
-        }
+        // (kept between 9 and 27 m by steering the climb, never by a clamp that would jump)
+        b.vy = damp(b.vy || 0, b.h < 10 ? 0.8 : b.h > 26 ? -0.5 : b.flapAmp > 0.5 ? 0.55 : -0.22, 1.2, dt);
+        b.h += b.vy * dt;
+        _bf.set(b.cx + Math.cos(b.ph) * r + this.wx * 1.5, b.h + Math.sin(t * 0.37 + i) * 1.2, b.cz + Math.sin(b.ph) * r * 0.75);
         b.soarOff.multiplyScalar(Math.exp(-dt * 0.9));
         b.pos.copy(_bf).add(b.soarOff);
         // gulls mostly glide: a short burst of beats now and then
@@ -422,11 +437,6 @@ export class Seabirds {
             if (!b.perch.follow) b.yaw = b.perch.yaw + rand(-0.6, 0.6);
           } else {
             this._soar(b, false);
-            if (b.next) {
-              b.cx = b.next.x - Math.cos(b.ph) * b.rad;
-              b.cz = b.next.z - Math.sin(b.ph) * b.rad * 0.75;
-              b.h = b.next.y;
-            }
           }
         }
       } else if (b.mode === 'perched') {
@@ -442,6 +452,7 @@ export class Seabirds {
           b.perch = null;
         }
       }
+      if (b.pos.distanceToSquared(b.prev) > 1e-8) (b.lastD || (b.lastD = new THREE.Vector3())).subVectors(b.pos, b.prev);
       // heading, pitch and bank from the motion (smoothed): banked into turns, nose with the climb
       const perched = b.mode === 'perched';
       if (!perched) {

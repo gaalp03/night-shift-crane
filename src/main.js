@@ -2858,7 +2858,9 @@ function tick(raw) {
   // (only with an empty spreader up high: in the opening the first box already hangs low, by its slot)
   const jobUp = !!app._job && !!app.session && !app.session.prehooked;
   app.cams.lensShift = app.mode === 'play' && app.touchMode ? (manualTouch() ? 0.1 : 0.05) - (jobUp ? 0.06 : 0) : 0;
-  app.cams.lensShiftWide = app.mode === 'play' && app.touchMode && jobUp ? -0.045 : 0;
+  // (sideways, in the opening the first box hangs low by its slot: lift it a touch clear of the radio)
+  const opening = !!app._job && !!app.session && !!app.session.prehooked;
+  app.cams.lensShiftWide = app.mode === 'play' && app.touchMode ? (jobUp ? -0.045 : opening ? 0.045 : 0) : 0;
   if (app.cams.introOn && app.mode === 'play' && (Math.abs(input.axisX) + Math.abs(input.axisZ) + Math.abs(input.hoist) > 0.1 || (s && s.target))) app.cams.hurryIntro();
   if (s && !frozen) {
     // (touch players get the stronger anti-sway)

@@ -36,9 +36,10 @@ export const SCHEDULE = [
   { n: 6, add: ['rush', 'gull'] },
   { n: 7, add: ['vip'] },
   { n: 8, add: ['tight', 'tug'] },
-  { n: 9, add: ['hazmat'] },
+  // (ship 10 is a storm ship: no fog or swell on her, so the inspector comes aboard there)
+  { n: 9, add: ['hazmat', 'inspector'] },
   { n: 10, add: ['fog', 'power'] },
-  { n: 11, add: ['swell', 'inspector'] },
+  { n: 11, add: ['swell'] },
 ];
 
 /** Ship goals: what this ship asks of you besides getting the boxes aboard. */
@@ -101,7 +102,7 @@ export function decorate(def, n, rng) {
   if (feats.has('rush')) {
     const p = plain();
     const m = p.length ? p[p.length - 1] : null;
-    if (m) m.rush = 26 + (def.ship.bays > 2 ? 4 : 0);
+    if (m) m.rush = 34 + (def.ship.bays > 2 ? 4 : 0);
     else feats.delete('rush');
   }
   if (feats.has('tight')) {

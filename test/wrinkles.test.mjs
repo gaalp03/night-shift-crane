@@ -110,15 +110,19 @@ test('a rush order beaten, the lucky box and a tight slot each pay cash; a tight
 test('a ship goal (2 PERFECTs) is met mid-ship and paid; a goal shows in the HUD plate', { skip, timeout: 300000 }, async () => {
   await freshRun(page, 21);
   await injectDriver(page);
-  const r = await page.evaluate((fn) => {
-    const N = window.__nsc;
+  await page.evaluate(() => {
     const s = Q.s();
     s.level.goal = { kind: 'precision', n: 1, reward: 120, text: '1 PERFECT landings' };
     s._newTally();
+    window.__nsc.app.warming = false;
+  });
+  // (the plate follows the live game: give it a frame or two)
+  await page.waitForFunction(() => /1 PERFECT landings/.test((document.querySelector('.hud-tl .goals') || {}).textContent || ''), null, { timeout: 15000, polling: 100 }).catch(() => {});
+  const r = await page.evaluate((fn) => {
+    const N = window.__nsc;
+    const s = Q.s();
     const got = [];
     s.on('shipGoal', (e) => got.push(e.goal.kind));
-    N.app.warming = false;
-    N.sim(0.1);
     const plate = (document.querySelector('.hud-tl .goals') || {}).textContent || '';
     const m0 = N.save.data.money;
     // the first box hangs right over its slot: letting go is a PERFECT
