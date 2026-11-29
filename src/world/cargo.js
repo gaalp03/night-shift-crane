@@ -701,8 +701,9 @@ export class Cargo {
   }
 
   /** The hot box: an amber beacon on its roof, flashing (no input needed, just set it down well). */
-  _hotBeacon() {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  _hotBeacon(color = 0xff8a2a) {
+    if (this.hotMat) return;
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
     const g = new THREE.Group();
     const lamp = new THREE.Mesh(hotGeo || (hotGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.26, 10)), mat);
     lamp.position.set(0, this.hy + 0.14, this.hz * 0.55);
@@ -714,6 +715,11 @@ export class Cargo {
     this.box.add(g);
     this.hotMat = mat;
     this.hotT = Math.random() * 3;
+  }
+
+  /** A beacon for a tagged box: red for a rush order, gold for the lucky box, white for a tight slot. */
+  addBeacon(color) {
+    this._hotBeacon(color);
   }
 
   /** The hot box's beacon flashes (called every frame while it is about). */

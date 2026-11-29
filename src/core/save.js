@@ -25,6 +25,7 @@ const defaults = () => ({
   unlocks: {}, // daily ladder, port fund and story perk unlocks (rewards.js): id -> true
   fund: { n: 0, date: '', today: 0, total: 0 }, // port fund: daily ship only, capped per day
   awards: {},
+  seen: {}, // the night's wrinkles already introduced (variety.js NOVELTIES): id -> true
   stats: { placed: 0, lost: 0, perfects: 0, earned: 0, playSeconds: 0, busted: 0, smuggled: 0 },
 });
 

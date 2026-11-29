@@ -35,6 +35,7 @@ import { Radio } from './ui/radio.js';
 import { DeepLight } from './world/deep.js';
 import { WetShine } from './world/shine.js';
 import { Tug, Seabirds } from './world/harborlife.js';
+import { NOVELTIES, newOn, LIVERIES, liveryFor } from './game/variety.js';
 import { BLACK_ORDER, CLIFFHANGERS, episodeFor, SHIFT_OPEN, SHIFT_BEATS, CHECK_INTRO, LONG_INTRO, BLACK_BOXES, BLACKOUT, SMUGGLE_FOUND, epilogue, OPENING_CALL, OPENING_NOTED, NIGHT_TEASERS } from './game/story.js';
 
 const $ = (id) => document.getElementById(id);
@@ -582,7 +583,7 @@ async function runIntro(level, s, opts = {}) {
   s.start();
   if (level.endless) {
     // tonight's episode of the Pier Seven file rides in on the second ship
-    s.onShip = (def, n) => berthShip(injectEpisode(def, n), s);
+    s.onShip = (def, n) => livery(berthShip(injectEpisode(def, n), s));
     if (opts.first || (save.data.flags.coach || 0) === 0) s.prehook(!!opts.first);
     // the first night opens on the box nobody listed
     if (s.storyOpening) {
@@ -635,6 +636,32 @@ function updateJobLine(raw) {
     j.el.classList.add('out');
     setTimeout(() => j.el.remove(), 500);
     app._job = null;
+  }
+}
+
+/** A rush order's countdown rides above its box until it is aboard (or the clock runs out). */
+function updateRushTag() {
+  const c = app._rushBox;
+  let el = $('rushtag');
+  const s = app.session;
+  if (!c || !s || app.mode !== 'play' || c.scored || c.lost || c.rushMissed || c.state === 'gone') {
+    if (el) el.classList.add('hidden');
+    if (c && (c.scored || c.lost || c.state === 'gone')) app._rushBox = null;
+    return;
+  }
+  if (!el) {
+    el = h('div#rushtag');
+    $('ui').appendChild(el);
+  }
+  el.classList.remove('hidden');
+  const p = app.juice.project(c.mesh.getWorldPosition(_dv).setY(_dv.y + 2.2));
+  el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
+  el.style.opacity = p.behind ? 0 : 1;
+  const t = Math.max(0, Math.ceil(c.rushLeft));
+  if (el._t !== t) {
+    el._t = t;
+    el.textContent = `RUSH ${t}s`;
+    el.classList.toggle('late', t <= 8);
   }
 }
 
@@ -842,7 +869,10 @@ function showShipCard(s, e, cash) {
     );
   acts.appendChild(h('button.btn.primary.big', { onclick: () => close(true), html: icon('next') + '<span>Next</span>' }));
   const stormRow = e.nextStorm ? h('div.stormnext', { html: icon('bolt') + `<span>STORM SHIP NEXT · ${STORM_LOSSES} lost and she sails · ×2 pay</span>` }) : null;
-  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, body || null, goalRow, teaser, weekRow, acts);
+  // this ship's own goal: met (and paid) or missed
+  const sg = e.goal && e.goal.kind !== 'load' ? h('div.shipgoal' + (e.goal.done ? '.ok' : ''), { html: icon(e.goal.done ? 'check' : 'x') + `<span>${e.goal.text}</span><b>${e.goal.done ? '+$' + fmtNum(e.goal.reward) : 'missed'}</b>` }) : null;
+  const vipRow = e.vip ? h('div.stormnext.vip', { html: icon('star') + `<span>${e.vip.won ? 'VIP ship full · triple bonus' : 'VIP ship not full · no VIP bonus'}</span>` }) : null;
+  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, weekRow, acts);
   root.appendChild(card);
   // it never blocks: the card goes by itself when the next ship is alongside
   const watch = setInterval(() => {
@@ -1183,7 +1213,10 @@ function updateGoals(s) {
     earn(g.reward, null);
     g = goalAt(s.goalIdx);
   }
-  app.hud.setGoals([{ lbl: 'Goal', text: `${g.text} ${Math.min(g.n, g.val(s))}/${g.n}`, k: g.val(s) / g.n, reward: g.reward }, nextGoal(s)]);
+  // this ship's own goal, when it asks for more than loading her; otherwise tonight's goal
+  const sg = s.shipGoal && s.shipGoal();
+  const first = sg && sg.kind !== 'load' && s.phase === 'play' ? { lbl: 'Ship', text: sg.done ? `${sg.text} ✓` : sg.end ? sg.text : `${sg.text} ${sg.v}/${sg.n}`, k: sg.done ? 1 : sg.k, reward: sg.reward } : { lbl: 'Goal', text: `${g.text} ${Math.min(g.n, g.val(s))}/${g.n}`, k: g.val(s) / g.n, reward: g.reward };
+  app.hud.setGoals([first, nextGoal(s)]);
 }
 
 /** Money in: coins fly from `pos` to the wallet, which counts up as they land. */
@@ -1315,6 +1348,10 @@ function bindSession(s) {
       }
       analytics.track('storm_ship', { won: e.storm.won ? 1 : 0, why: e.storm.why, n: e.n });
     }
+    if (e.vip) {
+      if (e.vip.won) j.banner('VIP SHIP LOADED', 'Triple bonus', 2600);
+      document.body.classList.remove('vipship');
+    }
     const cash = Math.round(e.bonus * 0.3);
     app.needLater(); // (the first ship is done: menus, flavour and music can come in now)
     if (e.complete) sdk.happytime();
@@ -1378,6 +1415,49 @@ function bindSession(s) {
     document.body.classList.toggle('stormship', !!e.def.storm);
     j.toast({ text: e.def.storm ? `STORM SHIP · ${e.def.ship.name} inbound` : `${e.def.ship.name} inbound`, kind: e.def.storm ? 'warn' : 'info', dur: 3200 });
   });
+  // ---- the night's variety (variety.js): goals, tags, rare events
+  s.on('shipGoal', (e) => {
+    j.burst({ text: 'GOAL!', pos: e.pos || s.rig.sprPos.clone(), kind: 'perfect', sub: `${e.goal.text} · +$${e.goal.reward}`, big: true });
+    audio.play('sting_levelup', { vol: 0.7 });
+    earn(e.goal.reward, e.pos || s.rig.sprPos.clone());
+    sdk.happytime();
+    analytics.track('ship_goal', { kind: e.goal.kind, ship: s.shipIndex + 1 });
+  });
+  s.on('rushStart', (e) => {
+    j.toast({ text: `RUSH ORDER · ${e.secs} s to get the red-tag box aboard`, kind: 'warn', key: 'rush', dur: 3600 });
+    app._rushBox = e.cargo;
+  });
+  s.on('rushDone', (e) => {
+    j.burst({ text: 'RUSH BEATEN', pos: e.pos, kind: 'great', sub: `+$${e.cash}` });
+    earn(e.cash, e.pos);
+    app._rushBox = null;
+  });
+  s.on('rushMissed', () => {
+    j.toast({ text: 'Rush order missed · it still has to go aboard', kind: 'info', key: 'rushmiss', dur: 3000 });
+    app._rushBox = null;
+  });
+  s.on('bonusBox', (e) => {
+    j.burst({ text: 'LUCKY BOX', pos: e.pos, kind: 'perfect', sub: `+$${e.cash}` });
+    audio.play('ui_cash', { vol: 0.8 });
+    earn(e.cash, e.pos);
+  });
+  s.on('tightDone', (e) => {
+    j.burst({ text: 'TIGHT FIT', pos: e.pos, kind: 'great', sub: `+$${e.cash}` });
+    earn(e.cash, e.pos);
+  });
+  s.on('rare', (e) => {
+    noteNovel(s, e.kind);
+    const first = !save.data.seen[e.kind];
+    const line = NOVELTIES[e.kind];
+    if (e.kind === 'gull') app.birds.hitch(() => s.rig.sprPos, () => !!s.rig.carry);
+    if (e.kind === 'power') app._powerDip = 6;
+    if (e.kind === 'tug') app.cams.shake(0.25);
+    j.toast({ text: (first ? 'NEW · ' : '') + line, kind: first ? 'new' : 'info', key: 'rare' + e.kind, dur: 4200 });
+    if (first) {
+      save.data.seen[e.kind] = true;
+      save.commit();
+    }
+  });
   s.on('stormLoss', (e) => {
     j.toast({ text: e.n >= e.max ? 'Storm ship: she is sailing!' : `Storm ship: ${e.n}/${e.max} lost · one more and she sails`, kind: 'warn', key: 'stormloss', dur: 3600 });
   });
@@ -1386,8 +1466,12 @@ function bindSession(s) {
       app._nightJob = false;
       showJobLine(s, s.level, `NIGHT ${save.data.night || 1}`);
     }
+    const goalTxt = e.def.goal && e.def.goal.kind !== 'load' ? ` · Goal: ${e.def.goal.text}` : '';
     if (e.def.storm) j.banner('STORM SHIP', `Load all ${e.def.manifest.filter((m) => !m.black).length} in ${Math.round(s.timeTotal)}s · ${STORM_LOSSES} lost and she sails · double pay`, 3200);
-    else j.banner(e.def.ship.name, `Ship ${e.n} · ${e.def.manifest.filter((m) => !m.black).length} boxes · ${Math.round(s.timeTotal)}s on the clock`, 2400);
+    else if (e.def.vip) j.banner('VIP SHIP', `${e.def.ship.name} · triple bonus if she leaves full`, 3000);
+    else j.banner(e.def.ship.name, `Ship ${e.n} · ${e.def.manifest.filter((m) => !m.black).length} boxes · ${Math.round(s.timeTotal)}s${goalTxt}`, 2600);
+    document.body.classList.toggle('vipship', !!e.def.vip);
+    introduce(s, e.def, e.n);
   });
   s.on('finish', (res) => onFinish(s, res));
   // ---- the Pier Seven file
@@ -2185,6 +2269,45 @@ function equipReward(r) {
 }
 
 /** Berth B (day 14 of the ladder): every ship there carries one more box, and pays 25% more. */
+/**
+ * New wrinkles get one short line the first time a player meets them (never a tutorial), and every
+ * first appearance in a run is logged (app.novel) for the playtest's timeline.
+ */
+function introduce(s, def, n) {
+  const fresh = newOn(def, save.data.seen);
+  for (const f of def.features || []) noteNovel(s, f);
+  // (two lines at most per ship; the rest stay "new" for the next ship they turn up on)
+  const show = fresh.slice(0, 2);
+  show.forEach((f, i) => app.after(0.6 + i * 2.2, () => app.juice.toast({ text: 'NEW · ' + NOVELTIES[f], kind: 'new', key: 'new' + f, dur: 4600 }), s));
+  for (const f of show) save.data.seen[f] = true;
+  if (show.length) save.commit();
+}
+function noteNovel(s, id) {
+  const L = (app.novel = app.novel || []);
+  if (!s || L.some((x) => x.id === id)) return;
+  L.push({ id, ship: s.shipIndex + 1, t: Math.round(s.elapsed), wall: Math.round(performance.now() / 1000) });
+}
+
+/** Ship liveries open up as the port's reputation grows (lifetime ships worked); a VIP ship wears gold. */
+function livery(def) {
+  if (!def || !def.ship) return def;
+  const ships = save.data.stats.ships || 0;
+  const L = liveryFor(ships, def.n || 0, def.vip);
+  if (L != null) def.ship = { ...def.ship, style: L };
+  // a livery unlocked since the last ship: her first call, said once
+  const got = LIVERIES.filter((x) => ships >= x.at);
+  const last = save.data.flags.livery || 0;
+  if (got.length > last && !def.vip) {
+    save.data.flags.livery = got.length;
+    save.commit();
+    const nw = got[got.length - 1];
+    def.ship = { ...def.ship, style: nw.style };
+    app.after(1.2, () => app.juice.toast({ text: `NEW SHIPS · ${nw.name} now calls at Pier Seven`, kind: 'good', key: 'livery' + nw.style, dur: 4600 }), app.session);
+    noteNovel(app.session, 'livery');
+  }
+  return def;
+}
+
 function berthShip(def, s) {
   if (!s.mods.berthB || !def || !def.manifest || !def.manifest.length) return def;
   const std = def.manifest.find((m) => m.type === 'std' && !m.black) || def.manifest[0];
@@ -2719,6 +2842,11 @@ function tick(raw) {
   updateOpening(raw);
   updateJobLine(raw);
   dodgeToasts(raw);
+  updateRushTag();
+  if (app._powerDip > 0) {
+    app._powerDip -= raw;
+    app.harbor.surge = Math.max(app.harbor.surge || 0, 2.5);
+  }
   updateSway(s, raw);
   if (s && s._gustArmed && app.mode === 'play' && s.phase === 'play' && s.rig.carry && !s.prehooked && s.altitude > 2.6) {
     s._gustArmed = false;

@@ -122,7 +122,7 @@ export class Juice {
     const k = key || text;
     if (this.toastKeys.has(k) && now - this.toastKeys.get(k) < 5200) return;
     this.toastKeys.set(k, now);
-    const ic = kind === 'warn' ? 'warn' : kind === 'good' ? 'check' : 'info';
+    const ic = kind === 'warn' ? 'warn' : kind === 'good' ? 'check' : kind === 'new' ? 'star' : 'info';
     const el = h(`div.toast.${kind}`, { html: icon(ic) + `<span></span>` });
     el.lastChild.textContent = text;
     this.toasts.appendChild(el);

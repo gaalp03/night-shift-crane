@@ -381,6 +381,9 @@ const out = {
   countered: st.countered || 0,
   hotBoxes: await ev(() => (window.__nsc.app.session && window.__nsc.app.session.stats.hot) || 0),
   storm: await ev(() => { const st = window.__nsc.app.session && window.__nsc.app.session.stats; return st ? { met: st.storms || 0, won: st.stormsWon || 0 } : null; }),
+  // the night's variety: when each wrinkle first turned up (ship number, seconds of play)
+  novel: await ev(() => window.__nsc.app.novel || []),
+  tags: await ev(() => { const st = window.__nsc.app.session && window.__nsc.app.session.stats; return st ? { rush: st.rushDone || 0, lucky: st.bonusBox || 0, tight: st.tightDone || 0, rare: st.rare || 0 } : null; }),
 };
 console.log(JSON.stringify(out, null, 1));
 console.log(log.join('\n'));

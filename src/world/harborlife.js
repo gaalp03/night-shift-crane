@@ -264,6 +264,7 @@ const _bp = new THREE.Vector3();
 const _bs = new THREE.Vector3();
 const _mirrorX = new THREE.Matrix4().makeScale(-1, 1, 1);
 const _bf = new THREE.Vector3();
+const HITCH_UP = new THREE.Vector3(0, 0.42, 0.6);
 const SHOULDER = new THREE.Vector3(0.055, 0.04, 0.06);
 const WRIST = new THREE.Vector3(0.44, 0.035, 0);
 
@@ -337,9 +338,35 @@ export class Seabirds {
     b.mode = mode;
   }
 
+  /**
+   * A gull hitches a ride: the nearest bird on the wing lands on the spreader's roof and rides along
+   * until the next lock or release (or half a minute), then lifts off. `getPos` is the spreader's
+   * position, `held` says whether it carries a box.
+   */
+  hitch(getPos, held) {
+    if (!this.visible || this.hitchP) return false;
+    const at = getPos();
+    let best = null;
+    for (const b of this.birds) if ((b.mode === 'soar' || b.mode === 'cruise') && (!best || b.pos.distanceToSquared(at) < best.pos.distanceToSquared(at))) best = b;
+    if (!best) return false;
+    const p = { pos: at.clone().add(HITCH_UP), yaw: 0, taken: true, follow: getPos, held, held0: held(), ttl: 30 };
+    this.hitchP = p;
+    best.perch = p;
+    this._transit(best, p.pos, 'land', 6);
+    return true;
+  }
+
   update(dt, t, wind) {
     if (!this.visible) return;
     const S = this.scale;
+    // the hitching gull's perch rides with the spreader (and so does its landing approach)
+    const hp = this.hitchP;
+    if (hp) {
+      hp.pos.copy(hp.follow()).add(HITCH_UP);
+      hp.ttl -= dt;
+      for (const b of this.birds) if (b.perch === hp && b.mode === 'land' && b.seg) b.seg.p3.copy(hp.pos);
+      if (!this.birds.some((b) => b.perch === hp)) this.hitchP = null;
+    }
     for (let i = 0; i < this.birds.length; i++) {
       const b = this.birds[i];
       b.prev.copy(b.pos);
@@ -391,8 +418,8 @@ export class Seabirds {
         if (u >= 1) {
           if (b.mode === 'land') {
             b.mode = 'perched';
-            b.t = rand(8, 20);
-            b.yaw = b.perch.yaw + rand(-0.6, 0.6);
+            b.t = b.perch.follow ? 99 : rand(8, 20);
+            if (!b.perch.follow) b.yaw = b.perch.yaw + rand(-0.6, 0.6);
           } else {
             this._soar(b, false);
             if (b.next) {
@@ -405,6 +432,8 @@ export class Seabirds {
       } else if (b.mode === 'perched') {
         b.pos.copy(b.perch.pos);
         b.t -= dt;
+        // a hitched ride ends with the next lock or release
+        if (b.perch.follow && (b.perch.held() !== b.perch.held0 || b.perch.ttl <= 0)) b.t = 0;
         if (b.t <= 0) {
           b.perch.taken = false;
           const up = b.pos.clone().add(new THREE.Vector3(rand(-8, 8), rand(6, 10), rand(-8, 8)));

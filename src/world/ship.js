@@ -31,6 +31,12 @@ const HULLS = [
   { hull: 0x2c4a3e, boot: 0x8c2f27, deck: 0x55504a, band: 0xe2ddd0 },
   { hull: 0x5a2a26, boot: 0x1f2529, deck: 0x2f4f63, band: 0x2c8f85 },
   { hull: 0x2a3f66, boot: 0x8c2f27, deck: 0x3c4a44, band: 0xe2742b },
+  // liveries that start calling as the port grows (variety.js LIVERIES), the VIP's gold, and one more
+  { hull: 0x0f4b52, boot: 0x1d2328, deck: 0x2f4f4a, band: 0xf2c14e }, // Teal Star Line
+  { hull: 0x6b1d22, boot: 0x1f2529, deck: 0x46413c, band: 0xf0e6d2 }, // Crimson Line
+  { hull: 0xd9dee2, boot: 0x23465f, deck: 0x56606a, band: 0x1f6fb2 }, // Arctic Line
+  { hull: 0x15171b, boot: 0x5a4419, deck: 0x2a2c30, band: 0xd4a73a }, // VIP gold
+  { hull: 0x1a1f3d, boot: 0x7c2b25, deck: 0x343a52, band: 0x8fd3ff }, // Midnight Line
 ];
 
 function wall(v, ax, az, bx, bz, y0, y1, thick, color) {

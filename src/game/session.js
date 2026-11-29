@@ -6,6 +6,7 @@ const _va = new THREE.Vector3();
 const _iq = new THREE.Quaternion();
 const _it = new THREE.Vector3();
 import { DIM, TUNE, SCORE, ZONES } from '../config.js';
+import { goalProgress, GOALS as SHIP_GOALS, CASH as VCASH } from './variety.js';
 import { Phys, STEP, GROUPS } from './physics.js';
 import { Rig, MASS_UNIT } from './rig.js';
 import { Guides, zoneColor } from './guides.js';
@@ -17,6 +18,8 @@ import { input } from '../core/input.js';
 import { audio } from '../core/audio.js';
 import { Emitter, clamp, damp, rand, randPick, lerp } from '../core/util.js';
 
+// (a tight slot's lock window, against a normal one)
+const TIGHT_TOL = 0.6;
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -192,6 +195,15 @@ export class Session extends Emitter {
       c.mass *= clamp(c.realT / c.declT, 0.7, 1.5);
     }
     if (c.black) c.thumpT = rand(5, 9);
+    // the night's tags: a rush order (red beacon), the lucky box (gold), a tight slot (white)
+    if (spec.rush) {
+      c.rush = spec.rush;
+      c.addBeacon(0xff3b30);
+    } else if (spec.bonus) {
+      c.bonus = true;
+      c.addBeacon(0xffd23a);
+    } else if (spec.tight) c.addBeacon(0xe8f4ff);
+    if (spec.tight) c.tight = true;
     this.cargos.push(c);
     return c;
   }
@@ -200,8 +212,39 @@ export class Session extends Emitter {
 
   start() {
     this.phase = 'play';
+    this._newTally();
     if (this.endless) this.time = this.timeTotal = this.level.roundTime * this.mods.timeMul;
     this.emit('start');
+  }
+
+  /** This ship's own tally, for its goal (PERFECTs, best combo, zero-sway locks, anything lost or sloppy). */
+  _newTally() {
+    this.tally = { perfect: 0, combo: 0, steady: 0, bad: 0, done: false };
+    this._gustT = 7;
+  }
+
+  /** The ship's goal: where it stands (for the HUD). */
+  shipGoal() {
+    const g = this.level && this.level.goal;
+    if (!g || !this.tally) return null;
+    const placed = Math.max(0, this.delivered - this.shipBase);
+    const p = goalProgress(g, this.tally, { placed, complete: false, timeLeft: this.time });
+    return { ...g, v: p.v, k: p.k, done: this.tally.done, end: !!SHIP_GOALS[g.kind].end };
+  }
+
+  _goalCheck(pos) {
+    const g = this.level && this.level.goal;
+    if (!g || !this.tally || this.tally.done || SHIP_GOALS[g.kind].end) return;
+    const p = goalProgress(g, this.tally);
+    if (p.v >= g.n) {
+      this.tally.done = true;
+      this.emit('shipGoal', { goal: g, pos: pos ? pos.clone() : null });
+    }
+  }
+
+  /** A seat's lock window: a tight-slot box has a narrower one. */
+  _tolFor(c) {
+    return this.lockTol * (c && c.tight ? TIGHT_TOL : 1);
   }
 
   /** Upgrades bought mid-run take effect at once. */
@@ -483,6 +526,7 @@ export class Session extends Emitter {
     if (this.phase === 'play') {
       this.elapsed += dt;
       if ((!this.endless || this.time > 0) && !this.timeFrozen) this.time -= dt;
+      if (this.endless && !this.attract) this._updateVariety(dt);
       this._handleActions();
       this._autoActions(dt);
       this._updateTrucks(dt);
@@ -529,6 +573,44 @@ export class Session extends Emitter {
     this._syncVisuals(dt);
     this._updateGuides(dt);
     this._updateAudio(dt);
+  }
+
+  /** The night's wrinkles while a ship is in: rush clocks, gusts, the round's rare event. */
+  _updateVariety(dt) {
+    for (const c of this.cargos) {
+      if (!(c.rushLeft > 0) || c.scored || c.lost || c.rushMissed) continue;
+      c.rushLeft -= dt;
+      if (c.rushLeft <= 0) {
+        c.rushMissed = true;
+        this.emit('rushMissed', { cargo: c });
+      }
+    }
+    const L = this.level;
+    if (L.gusts && this.rig.carry && this.altitude > 2 && !(this._sgust && (this._sgust.warn > 0 || this._sgust.push > 0))) {
+      this._gustT = (this._gustT == null ? 7 : this._gustT) - dt;
+      if (this._gustT <= 0) {
+        this._gustT = rand(11, 17);
+        this.scriptGust();
+      }
+    }
+    const R = L.rare;
+    if (R && !R.fired && this.elapsed - (this._dockedAt || 0) >= R.at) {
+      R.fired = true;
+      if (R.kind === 'tug') this.ship.bump(rand(-0.035, 0.035), 0.9);
+      if (R.kind === 'inspector') {
+        const m = this.manifest.slice(this.manifestIdx).find((x) => x.type === 'std' && !x.check && !x.black && !x.rush && !x.bonus && !x.tight);
+        if (m) {
+          m.check = true;
+          m.contra = Math.random() < 0.5;
+        } else {
+          R.fired = false;
+          R.at += 8;
+          return;
+        }
+      }
+      this.stats.rare = (this.stats.rare || 0) + 1;
+      this.emit('rare', { kind: R.kind });
+    }
   }
 
   /** Snapshot of everything drawn from physics, taken before each step (for interpolation). */
@@ -827,7 +909,8 @@ export class Session extends Emitter {
       const supportY = DIM.DECK_Y + 0.12 + t * DIM.CONT_H;
       const gap = l.y - supportY;
       if (gap > -0.8) {
-        const err = Math.max(Math.abs(col.dx) / this.lockTol, Math.abs(col.dz) / (this.lockTol * 1.3));
+        const tol = this._tolFor(cargo);
+        const err = Math.max(Math.abs(col.dx) / tol, Math.abs(col.dz) / (tol * 1.3));
         const tilt = _s.set(0, 1, 0).applyQuaternion(rig.sprQuat).dot(ship.up(_v3));
         const problem = this._ruleProblem(cargo, col.r, col.b);
         const zoneOk = this._zoneOk(cargo, col.r, col.b);
@@ -844,7 +927,7 @@ export class Session extends Emitter {
           zoneOk,
           seated: gap < 0.17,
           valid: err <= 1 && tilt > 0.985 && problem !== 'full' && problem !== 'heavy' && problem !== 'uneven',
-          grade: err <= TUNE.perfect / this.lockTol ? 'perfect' : err <= TUNE.great / this.lockTol ? 'great' : err <= 1 ? 'good' : 'off',
+          grade: err <= TUNE.perfect / tol ? 'perfect' : err <= TUNE.great / tol ? 'great' : err <= 1 ? 'good' : 'off',
         };
       }
     }
@@ -1323,6 +1406,26 @@ export class Session extends Emitter {
       if (c.type === 'reefer') v = Math.round(v * (0.25 + 0.75 * c.temp));
       pts += v;
     }
+    // the night's tags, paid in cash by the game (main): a rush order beaten, the lucky box, a tight slot
+    const tags = [];
+    if (!discharge && grade !== 'sloppy' && !c.preload) {
+      if (c.rush && !c.rushMissed && !c.rushPaid) {
+        c.rushPaid = true;
+        parts.push('RUSH');
+        tags.push({ ev: 'rushDone', cash: VCASH.rush });
+      }
+      if (c.bonus && !c.bonusPaid) {
+        c.bonusPaid = true;
+        parts.push('LUCKY');
+        tags.push({ ev: 'bonusBox', cash: VCASH.bonus });
+      }
+      if (c.tight && !c.tightPaid && (grade === 'perfect' || grade === 'great')) {
+        c.tightPaid = true;
+        parts.push('TIGHT');
+        pts += SCORE.special;
+        tags.push({ ev: 'tightDone', cash: VCASH.tight });
+      }
+    }
     if (c.long && !c.scored) this.stats.long = (this.stats.long || 0) + 1;
     if (grade === 'perfect' || grade === 'great') this.combo++;
     else if (grade === 'sloppy' || dropped) this.combo = 0;
@@ -1335,6 +1438,16 @@ export class Session extends Emitter {
       c.points = pts;
       this.stats[grade]++;
       this.stats.placed++;
+      // this ship's tally (its goal)
+      const T = this.tally;
+      if (T && !discharge) {
+        if (grade === 'perfect') T.perfect++;
+        if (grade === 'sloppy') T.bad++;
+        T.combo = Math.max(T.combo, this.combo);
+        const rig = this.rig;
+        const sw = Math.hypot(rig.sprPos.x - rig.x, rig.sprPos.z - rig.z);
+        if (grade !== 'sloppy' && sw < 0.32) T.steady++;
+      }
     } else pts = 0;
     c.grade = grade;
     if (!c.counted) {
@@ -1351,6 +1464,11 @@ export class Session extends Emitter {
       if (this.combo >= 3 && this.combo % 3 === 0) audio.play('sax_combo', { delay: 0.25 });
     }
     this.emit('placed', { cargo: c, grade, pts });
+    for (const t of tags) {
+      this.stats[t.ev] = (this.stats[t.ev] || 0) + 1;
+      this.emit(t.ev, { cargo: c, pos, cash: t.cash });
+    }
+    this._goalCheck(pos);
     if (hot) {
       this.stats.hot = (this.stats.hot || 0) + 1;
       this.emit('hotBox', { cargo: c, pts: Math.round(hot * mult), pos });
@@ -1367,6 +1485,7 @@ export class Session extends Emitter {
   _lose(c, reason, pos) {
     if (c.lost) return;
     c.lost = true;
+    if (this.tally && !c.preload) this.tally.bad++;
     this._uncount(c);
     this.combo = 0;
     this.stats.lost++;
@@ -1651,7 +1770,8 @@ export class Session extends Emitter {
     if (!col || upDot < 0.97) return;
     const tier = c.long ? ship.pairHeight(col.r, col.b) : ship.height(col.r, col.b);
     const expectY = ship.tierY(tier);
-    const err = Math.max(Math.abs(col.dx) / this.lockTol, Math.abs(col.dz) / (this.lockTol * 1.3));
+    const tl = this._tolFor(c);
+    const err = Math.max(Math.abs(col.dx) / tl, Math.abs(col.dz) / (tl * 1.3));
     const yaw = Math.abs(Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x)));
     const problem = this._ruleProblem(c, col.r, col.b);
     if (Math.abs(l.y - expectY) < 0.3 && err <= 1 && yaw < 0.14 && problem !== 'full' && problem !== 'heavy' && problem !== 'uneven') {
@@ -1779,6 +1899,10 @@ export class Session extends Emitter {
         tr.onPark = (trk) => {
           audio.play('air_brake', { pos: trk.group.position });
           if (c.type === 'reefer') c.thawing = true;
+          if (c.rush && c.rushLeft == null) {
+            c.rushLeft = c.rush;
+            this.emit('rushStart', { cargo: c, secs: c.rush });
+          }
           this.emit('truck', { truck: trk, cargo: c });
         };
         this.trucks.push(tr);
@@ -1861,7 +1985,7 @@ export class Session extends Emitter {
 
   /** Unlisted boxes: the glow in the seams, and whatever keeps knocking from the inside. */
   _updateBlack(dt) {
-    for (const c of this.cargos) if (c.hot && c.state !== 'gone') c.updateHot(dt);
+    for (const c of this.cargos) if (c.hotMat && c.state !== 'gone') c.updateHot(dt);
     if (!this.blackSeen) return;
     for (const c of this.cargos) {
       if (!c.black || c.state === 'gone') continue;
@@ -1978,6 +2102,19 @@ export class Session extends Emitter {
     // the storm ship: double and a jackpot when she is full; lost otherwise
     const storm = this.level.storm ? { won: complete, lost: !complete, why: o.stormLost || (complete ? '' : 'time'), jackpot: complete ? STORM_JACKPOT : 0 } : null;
     if (storm && complete) bonus = bonus * 2 + STORM_JACKPOT;
+    // the VIP ship: triple the ship bonus, full or nothing extra
+    const vip = this.level.vip ? { won: complete } : null;
+    if (vip && complete) bonus *= VCASH.vipMul;
+    // the ship's goal, the ones judged as she leaves
+    const g = this.level.goal;
+    if (g && this.tally && !this.tally.done && SHIP_GOALS[g.kind].end && g.kind !== 'load') {
+      const p = goalProgress(g, this.tally, { placed, complete, timeLeft: Math.max(0, this.time) });
+      if (complete && p.v >= g.n) {
+        this.tally.done = true;
+        this.emit('shipGoal', { goal: g, pos: null });
+      }
+    }
+    const goal = g ? { ...g, done: g.kind === 'load' ? complete : !!(this.tally && this.tally.done) } : null;
     if (storm) {
       this.stats.storms = (this.stats.storms || 0) + 1;
       if (complete) this.stats.stormsWon = (this.stats.stormsWon || 0) + 1;
@@ -2002,7 +2139,7 @@ export class Session extends Emitter {
     if (o.timeout && !complete) this.combo = 0;
     audio.play('horn_ship', { pos: this.ship.group.position });
     audio.play(complete ? 'sting_win' : 'ui_warn', { delay: 0.3 });
-    this.emit('shipDone', { n: this.shipIndex + 1, bonus, complete, placed, quota, timeLeft: Math.max(0, this.time), streak: this.fullStreak, streakMul, storm, nextStorm: !!(this._nextShip && this._nextShip.def.storm) });
+    this.emit('shipDone', { n: this.shipIndex + 1, bonus, complete, placed, quota, timeLeft: Math.max(0, this.time), streak: this.fullStreak, streakMul, storm, vip, goal, nextStorm: !!(this._nextShip && this._nextShip.def.storm) });
     const smug = this._sweep();
     if (smug) this.emit('smuggled', { n: smug });
     // anything loose rides away lashed down
@@ -2025,7 +2162,7 @@ export class Session extends Emitter {
       this.manifest = this._nextShip.def.manifest.slice();
       this.manifestIdx = 0;
       this._manifestEarly = true;
-      this.lanes[0].cool = Math.max(this.lanes[0].cool || 0, 1.5);
+      this.lanes[0].cool = Math.max(this.lanes[0].cool || 0, 0.4);
     }
   }
 
@@ -2039,7 +2176,8 @@ export class Session extends Emitter {
     const ship = this.ship;
     if (this.swapStage === 0) {
       // sail out ahead (+Z)
-      const k = clamp(this.swapT / 4.5, 0, 1);
+      // (quick: the next ship is on her way in within seconds — instant auto-next)
+      const k = clamp(this.swapT / 3.4, 0, 1);
       ship.offsetZ = k * k * 150;
       ship.offsetX = k * k * 10;
       // (06:00: the next night's ship waits out at sea while the shift report is up, a few seconds at most)
@@ -2082,7 +2220,7 @@ export class Session extends Emitter {
         this.emit('shipIncoming', { n: this.shipIndex + 1, def });
       }
     } else {
-      const k = clamp(this.swapT / 6, 0, 1);
+      const k = clamp(this.swapT / 4.8, 0, 1);
       const e = 1 - Math.pow(1 - k, 3);
       this.ship.offsetZ = (1 - e) * -150;
       this.ship.offsetX = (1 - e) * 8;
@@ -2092,6 +2230,7 @@ export class Session extends Emitter {
         this.time = this.timeTotal = this.level.roundTime * this.mods.timeMul;
         this.phase = 'play';
         this._dockedAt = this.elapsed;
+        this._newTally();
         this.lanes[0].cool = 0.3;
         audio.play('horn_ship', { pos: this.ship.group.position, vol: 0.7 });
         this.emit('shipDocked', { n: this.shipIndex + 1, def: this.level, bonusTime: this.level.bonusTime });

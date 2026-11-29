@@ -78,7 +78,8 @@ test('daily challenge: the hot box’s bonus is part of the scored result', { sk
     const s = app.session;
     app.warming = true;
     const spec = s.level.manifest.find((m) => m.hot);
-    const plain = s.level.manifest.find((m) => !m.hot && !m.check && !m.black);
+    // (the very same box without its beacon: today's manifest may hold reefers or heavies with their own value)
+    const plain = { ...spec, hot: false };
     // the same placement, once with an ordinary box and once with the hot one
     const award = (sp) => {
       const c = s._newCargo(sp);

@@ -2,6 +2,7 @@
 import { applyPerks } from './rewards.js';
 import { CARGO_TYPES, SCORE } from '../config.js';
 import { makeRng } from '../core/util.js';
+import { decorate } from './variety.js';
 import { SHIP_NAMES } from '../world/ship.js';
 
 const C = (zone, type = 'std') => ({ zone, type });
@@ -376,7 +377,7 @@ export function endlessShip(n, seed) {
   const w = ENDLESS_WEATHER[Math.min(ENDLESS_WEATHER.length - 1, stage)];
   const cycle = stage >= ENDLESS_WEATHER.length ? ENDLESS_WEATHER[2 + ((n * 3) % 4)] : w;
   const storm = isStormShip(n);
-  return {
+  const def = {
     id: 'endless',
     endless: true,
     storm,
@@ -393,6 +394,8 @@ export function endlessShip(n, seed) {
     strikes: 3,
     quota: count,
   };
+  // the night's variety: new wrinkles on schedule, a goal per ship, the odd surprise (variety.js)
+  return decorate(def, n, rng);
 }
 
 // -------------------------------------------------------------------------- Tonight's Shift (daily)
