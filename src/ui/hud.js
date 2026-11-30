@@ -103,12 +103,23 @@ export class Hud {
     e.scaleBar = h('i');
     e.scaleVerdict = h('span.verdict', '');
     e.scale = h('div.scale.plate.hidden', h('span.ic', { html: icon('scale') }), h('div.read', e.scaleVal, h('small', 't')), h('div.papers', e.scaleDecl, h('div.bar', e.scaleBar)), e.scaleVerdict);
+    // every control, keyboard or gamepad (whichever is in use)
+    const kb = (...k) => k.map((x) => `<span class="kbd">${x}</span>`).join('');
+    const gp = (x) => `<span class="gpad${x.length > 1 ? ' wide' : ''}">${x}</span>`;
     e.hints = h(
       'div.controls-hint.plate',
-      h('span', { html: '<span class="kbd">A</span><span class="kbd">D</span> trolley' }),
-      h('span', { html: '<span class="kbd">W</span><span class="kbd">S</span> gantry' }),
-      h('span', { html: '<span class="kbd">E</span><span class="kbd">Q</span> hoist' }),
-      h('span', { html: '<span class="kbd">C</span> view' })
+      h('span.kb', { html: `${kb('W', 'A', 'S', 'D')}/${kb('←', '→', '↑', '↓')} move` }),
+      h('span.kb', { html: `${kb('E')} hoist` }),
+      h('span.kb', { html: `${kb('Q')} lower` }),
+      h('span.kb', { html: `${kb('SPACE')} grab · drop` }),
+      h('span.kb', { html: `${kb('C')} view` }),
+      h('span.kb', { html: `${kb('H')} horn` }),
+      h('span.gp', { html: `${gp('L')} move` }),
+      h('span.gp', { html: `${gp('RT')} hoist` }),
+      h('span.gp', { html: `${gp('LT')} lower` }),
+      h('span.gp', { html: `${gp('A')} grab · drop` }),
+      h('span.gp', { html: `${gp('Y')} view` }),
+      h('span.gp', { html: `${gp('B')} horn` })
     );
     r.appendChild(h('div.hud-bc', e.scale, e.status, e.hints));
 

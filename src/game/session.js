@@ -602,11 +602,12 @@ export class Session extends Emitter {
         if (m) {
           m.check = true;
           m.contra = Math.random() < 0.5;
-        } else {
+        } else if ((R.tries = (R.tries || 0) + 1) < 3) {
           R.fired = false;
           R.at += 8;
           return;
-        }
+        } else R.kind = 'tug'; // (no plain box left to inspect: the tug comes by instead)
+        if (R.kind === 'tug') this.ship.bump(rand(-0.035, 0.035), 0.9);
       }
       this.stats.rare = (this.stats.rare || 0) + 1;
       this.emit('rare', { kind: R.kind });

@@ -236,14 +236,15 @@ test('storm ship: announced a ship ahead; two boxes overboard and she sails with
         s.delivered = s.shipBase + quota;
         s.time = 20;
         s._beginSwap();
-        const out = { bonus: e.bonus, storm: e.storm };
+        // (read the banner as she sails: banners take turns, the next ship's replaces it)
+        const out = { bonus: e.bonus, storm: e.storm, banner: document.getElementById('bursts').textContent };
         let g = 0;
         while (s.phase !== 'play' && g++ < 600) N.sim(0.1);
         return out;
       };
       const plain = run(false);
       const storm = run(true);
-      return { plain, storm, banner: document.getElementById('bursts').textContent };
+      return { plain, storm, banner: storm.banner };
     });
     assert.ok(r.storm.storm && r.storm.storm.won && r.storm.storm.jackpot > 0, JSON.stringify(r.storm));
     assert.ok(r.storm.bonus >= r.plain.bonus * 2 + r.storm.storm.jackpot - 200, `double + jackpot (${r.plain.bonus} → ${r.storm.bonus})`);

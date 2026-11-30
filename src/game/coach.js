@@ -4,12 +4,31 @@
 import * as THREE from 'three';
 import { h } from '../core/util.js';
 import { icon } from '../ui/icons.js';
+import { input } from '../core/input.js';
 
 // the LOWER hint: after this long hovering (s), shown this long (s), at most once per `every` s
 const HOVER = { after: 4, show: 3.5, every: 15 };
 const _lw = new THREE.Vector3();
 const K = (...keys) => keys.map((k) => `<span class="kbd">${k}</span>`).join('');
 const ARROWS = K('←', '→', '↑', '↓');
+// gamepad glyphs (Xbox layout, the common one): face buttons round, triggers and sticks as caps
+const G = (...b) => b.map((x) => `<span class="gpad${x.length > 1 ? ' wide' : ''}">${x}</span>`).join('');
+/**
+ * Every control, for every way of playing: key caps for the keyboard, the on-screen buttons' own icons
+ * for the touch pad, the gamepad's buttons. (The LOWER key is Q: the down arrow moves the gantry.)
+ */
+export const CONTROLS = {
+  keys: { move: `${K('W', 'A', 'S', 'D')}<i>or</i>${ARROWS}`, lower: K('Q'), hoist: K('E'), grab: K('SPACE'), drop: K('SPACE'), camera: K('C'), horn: K('H') },
+  pad: { move: icon('move'), lower: icon('down'), hoist: icon('up'), grab: icon('lock'), drop: icon('unlock'), camera: icon('camera') },
+  gamepad: { move: G('L'), lower: G('LT'), hoist: G('RT'), grab: G('A'), drop: G('A'), camera: G('Y'), horn: G('B') },
+};
+export const WORDS = { move: 'MOVE', lower: 'LOWER', hoist: 'HOIST', grab: 'GRAB', drop: 'DROP', camera: 'VIEW', horn: 'HORN' };
+// the touch pad's button for each action (the ghost hand taps it)
+const PAD_BTN = { lower: 'dn', hoist: 'up', grab: 'lock', drop: 'lock' };
+// a control is "known" after this many uses (until then it is shown each time it is needed)
+const KNOWN = 2;
+// a still-new control is shown again when the player has been idle this long (s) where it is needed
+const REMIND = 7;
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
@@ -19,12 +38,16 @@ export class Coach {
    * @param scheme   () => 'touch' (one-finger) | 'pad' (manual on-screen stick + buttons) | 'mouse' | 'keys'
    * @param project  (Vector3) => { x, y, behind }: world to screen
    * @param dropRect () => DOMRect of the big DROP button, or null when it is not on screen
+   * @param padRect  (name: 'lock' | 'up' | 'dn') => DOMRect of a touch-pad button, or null
    */
-  constructor(save, scheme, project, dropRect) {
+  constructor(save, scheme, project, dropRect, padRect) {
     this.save = save;
     this.scheme = scheme;
     this.project = project || null;
     this.dropRect = dropRect || (() => null);
+    this.padRect = padRect || (() => null);
+    this._held = {};
+    this._tipUntil = {};
     this.root = document.getElementById('coach');
     this.key = '';
     // the guide layer: arrow + ghost hand, positioned every frame
@@ -48,13 +71,78 @@ export class Coach {
     this.save.commit();
   }
 
+  /** How often the player has used a control on this device (`flags.used[scheme][action]`). */
+  used(sc, a) {
+    const f = this.save.data.flags;
+    if (f.usedAll) return 99;
+    const n = ((f.used || {})[sc] || {})[a] || 0;
+    // (a veteran from before these hints were counted knows the crane: only view and horn are news)
+    if (!n && !(f.used && f.used[sc]) && (this.save.data.stats.placed || 0) >= 20 && a !== 'camera' && a !== 'horn') return KNOWN;
+    return n;
+  }
+
+  /** The player used a control (the lock is counted by the game, the axes here). */
+  onUse(a, sc = this.scheme()) {
+    const f = this.save.data.flags;
+    const U = (f.used = f.used || {});
+    const m = (U[sc] = U[sc] || {});
+    m[a] = (m[a] || 0) + 1;
+    if (m[a] <= 6) this.save.commit();
+  }
+
+  /** Count each new press of a movement or hoist control (on its rising edge). */
+  _track(sc) {
+    if (sc === 'touch' || sc === 'mouse') return;
+    const now = { move: Math.abs(input.axisX) + Math.abs(input.axisZ) > 0.3, hoist: input.hoist > 0.3, lower: input.hoist < -0.3 };
+    for (const a in now) {
+      if (now[a] && !this._held[a]) this.onUse(a, sc);
+      this._held[a] = now[a];
+    }
+  }
+
+  /** What the crane needs from the player right now, and where (manual schemes). */
+  _need(s, g, seat) {
+    const rig = s.rig;
+    const spr = rig.sprPos;
+    if (!rig.carry) {
+      const box = this._truckBox(s);
+      if (g && g.ready) return { a: 'grab', at: g.cargo.mesh.getWorldPosition(_b) };
+      if (g && Math.hypot(g.lx, g.lz) < 0.8) return { a: 'lower', at: g.cargo.mesh.getWorldPosition(_b) };
+      if (!box) return null;
+      // right over the box, high up: come down to it
+      if (Math.hypot(box.x - spr.x, box.z - spr.z) < 1.0 && spr.y - box.y > 2.4) return { a: 'lower', at: box };
+      if (s.altitude < 2.5 && Math.hypot(box.x - spr.x, box.z - spr.z) > 3) return { a: 'hoist', at: box };
+      return { a: 'move', at: box };
+    }
+    const slot = s.guideSlot;
+    if (seat && seat.seated && seat.valid) return { a: 'drop', at: slot || spr };
+    if (seat && seat.err < 0.8 && seat.gap > 0.4) return { a: 'lower', at: slot || spr };
+    if (!slot) return null;
+    if (s.altitude < 3 && Math.hypot(slot.x - spr.x, slot.z - spr.z) > 3) return { a: 'hoist', at: slot };
+    return { a: 'move', at: slot };
+  }
+
+  /** The other controls (view, horn), once each, at a calm moment after the first few boxes. */
+  _tip(s, sc, idle) {
+    const C = CONTROLS[sc];
+    if (!C || s.rig.carry || (s.stats.placed || 0) < 3 || idle < 1.5) return null;
+    for (const a of ['camera', 'horn']) {
+      if (!C[a] || this.used(sc, a) > 0) continue;
+      const until = this._tipUntil[a];
+      if (until == null) this._tipUntil[a] = s.elapsed + 4.5;
+      else if (s.elapsed > until) continue;
+      return { word: WORDS[a], keys: C[a], arrow: null };
+    }
+    return null;
+  }
+
   /** What runs itself. Finger and mouse (one-touch): everything but steering. Keys: whatever has not been taught yet. */
   automation(s) {
     const sc = this.scheme();
     const st = this.step;
     // manual control (keys, or the on-screen stick + buttons): the player drives; only the hoist
     // helps out until it has been taught
-    if (sc === 'keys' || sc === 'pad') return { hoist: st < 2, lock: !!s.mods.autoLock, release: false };
+    if (sc === 'keys' || sc === 'pad' || sc === 'gamepad') return { hoist: st < 2, lock: !!s.mods.autoLock, release: false };
     return { hoist: true, lock: true, release: st >= 1 };
   }
 
@@ -77,6 +165,7 @@ export class Coach {
   update(s, idle = 0) {
     if (!s || s.phase !== 'play') return this._show(null);
     s.auto = this.automation(s);
+    this._track(this.scheme());
     // a gust has swung the load out: drive the trolley towards it (the ghost hand shows the counter-swing)
     const ct = this.counter;
     if (ct) {
@@ -90,7 +179,7 @@ export class Coach {
         const key = xMajor ? (ox > 0 ? '→' : '←') : oz > 0 ? '↓' : '↑';
         const from = (this._cf || (this._cf = new THREE.Vector3())).set(rig.x, rig.sprPos.y + 1.2, rig.z);
         const to = (this._ct || (this._ct = new THREE.Vector3())).set(rig.sprPos.x + ox * 1.8, rig.sprPos.y + 1.2, rig.sprPos.z + oz * 1.8);
-        return this._show({ word: 'COUNTER', keys: sc === 'keys' ? K(key) : sc === 'pad' ? icon('move') : '', arrow: null, hand: { mode: 'drag', from, to } }, true);
+        return this._show({ word: 'COUNTER', keys: sc === 'keys' ? K(key) : sc === 'pad' ? icon('move') : sc === 'gamepad' ? G('L') : '', arrow: null, hand: { mode: 'drag', from, to } }, true);
       }
     }
     // hovering over the target (a slot, or the box on the truck) without coming down: LOWER + arrow
@@ -116,8 +205,7 @@ export class Coach {
     const sc = this.scheme();
     const one = sc === 'touch' || sc === 'mouse'; // one-touch: drag to steer, tap / click to lock or let go
     const pad = sc === 'pad';
-    // key caps for the keyboard, the on-screen buttons' own icons for the touch pad
-    const KEY = { act: pad ? icon('lock') : K('SPACE'), down: pad ? icon('down') : K('Q'), up: pad ? icon('up') : K('E'), move: pad ? icon('move') : ARROWS };
+    const C = CONTROLS[sc] || CONTROLS.keys;
     const st = this.step;
     const rig = s.rig;
     const g = s.wantedGrab();
@@ -127,23 +215,27 @@ export class Coach {
     if (st === 0) {
       // the very first box hangs over its slot: one action and it pays (the DROP button is the prompt)
       if (rig.carry) p = { word: '', arrow: s.guideSlot || spr, hand: { mode: 'tap', to: 'drop' } };
-    } else if (st === 1 || (st === 2 && !one)) {
+    } else if (!one) {
+      // keyboard, touch pad, gamepad: whatever the crane needs right now, with its own key or button,
+      // every time it is needed until the player has used it; later, again when they stall there
+      const need = this._need(s, g, seat);
+      if (need) {
+        const n = this.used(sc, need.a);
+        const auto = (need.a === 'hoist' && s.auto.hoist) || (need.a === 'grab' && s.auto.lock);
+        if (!auto && (n < KNOWN || (n < 6 && idle > REMIND)))
+          p = { word: WORDS[need.a], keys: C[need.a], arrow: need.at, hand: pad && PAD_BTN[need.a] ? { mode: 'tap', to: 'btn:' + PAD_BTN[need.a] } : null };
+      }
+      if (!p) p = this._tip(s, sc, idle);
+    } else if (st === 1) {
       if (!rig.carry) {
         const box = this._truckBox(s);
-        if (g && g.ready && !one) p = { word: 'GRAB', keys: KEY.act, arrow: g.cargo.mesh.getWorldPosition(_b), hand: pad ? { mode: 'tap', to: 'drop' } : null };
-        else if (st === 2 && g && Math.hypot(g.lx, g.lz) < 0.8) p = { word: 'LOWER', keys: KEY.down, arrow: g.cargo.mesh.getWorldPosition(_b) };
-        else if (st === 2) p = { word: 'LIFT', keys: KEY.up, arrow: box };
-        else p = { word: one ? 'DRAG' : 'MOVE', keys: one ? '' : KEY.move, arrow: box, hand: one && box ? { mode: 'drag', from: spr, to: box } : null };
+        p = { word: 'DRAG', keys: '', arrow: box, hand: box ? { mode: 'drag', from: spr, to: box } : null };
       } else {
         const slot = s.guideSlot;
-        if (seat && seat.seated && seat.valid && !one) p = { word: 'DROP', keys: KEY.act, arrow: slot, hand: pad ? { mode: 'tap', to: 'drop' } : null };
-        else if (st === 2 && seat && seat.err < 0.8) p = { word: 'LOWER', keys: KEY.down, arrow: slot };
-        else if (st === 2 && s.altitude < 3) p = { word: 'LIFT', keys: KEY.up, arrow: slot };
-        else p = { word: one ? 'DRAG' : 'MOVE', keys: one ? '' : KEY.move, arrow: slot, hand: one && slot ? { mode: 'drag', from: spr, to: slot } : null };
+        p = { word: 'DRAG', keys: '', arrow: slot, hand: slot ? { mode: 'drag', from: spr, to: slot } : null };
       }
-    } else if (st === 3) {
-      p = this._comboT == null || this._comboT > 0 ? { word: 'COMBO', keys: icon('star') } : null;
     }
+    if (!p && st === 3) p = this._comboT == null || this._comboT > 0 ? { word: 'COMBO', keys: icon('star') } : null;
     // nothing pressed for a while on the first boxes: everything pulses harder
     const nudge = !!p && st <= 1 && idle > 4;
     this._show(p, nudge);
@@ -186,7 +278,7 @@ export class Coach {
       this.lowerShown = (this.lowerShown || 0) + 1;
     }
     if (!over || !(s.elapsed < this._lowerUntil)) return null;
-    return { word: 'LOWER', keys: sc === 'pad' ? icon('down') : K('Q', '↓'), arrow: over };
+    return { word: 'LOWER', keys: (CONTROLS[sc] || CONTROLS.keys).lower, arrow: over, hand: sc === 'pad' ? { mode: 'tap', to: 'btn:dn' } : null };
   }
 
   tick(dt) {
@@ -208,6 +300,10 @@ export class Coach {
     if (v === 'drop') {
       const r = this.dropRect();
       return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    }
+    if (typeof v === 'string' && v.startsWith('btn:')) {
+      const r = this.padRect(v.slice(4));
+      return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
     }
     const q = this.project(_a.copy(v));
     return q.behind ? null : q;

@@ -140,6 +140,8 @@ export class Juice {
   }
 
   banner(t1, t2, dur = 2600) {
+    // (one banner at a time: a new one takes the place of the last, never on top of it)
+    for (const old of this.bursts.querySelectorAll('.banner')) old.remove();
     const el = h('div.banner', h('div.t1', t1), t2 ? h('div.t2', t2) : null);
     el.style.animationDuration = dur + 'ms';
     this.bursts.appendChild(el);

@@ -163,6 +163,13 @@ export class TouchControls {
     this._lockRect = null;
   }
 
+  /** Where a pad button is ('lock', 'up', 'dn'), for the coach's ghost hand. */
+  rect(name) {
+    if (!this.active) return null;
+    const b = name === 'up' ? this.upBtn : name === 'dn' ? this.downBtn : this.lockBtn;
+    return b ? b.getBoundingClientRect() : null;
+  }
+
   /** Where the context button is (for the coach's ghost hand); cached until the layout changes. */
   lockRect() {
     if (!this.active) return null;

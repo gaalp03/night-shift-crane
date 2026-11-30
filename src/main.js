@@ -433,8 +433,16 @@ function runBlackout(s, e) {
   }, s);
 }
 
+/** How the crane is being driven right now: 'pad' (touch stick + buttons), 'touch' (one finger), 'mouse', 'gamepad' or 'keys'. */
+function controlScheme() {
+  if (app.touchMode) return manualTouch() ? 'pad' : 'touch';
+  if (input.lastDevice === 'gamepad') return 'gamepad';
+  return app.mouseMode ? 'mouse' : 'keys';
+}
+
 function toggleCamera() {
   if (app.mode !== 'play') return;
+  if (app.coach) app.coach.onUse('camera', controlScheme());
   const on = app.cams.mode !== 'cab';
   app.cams.setMode(on ? 'cab' : 'chase', 0.6);
   setCab(on);
@@ -1291,10 +1299,12 @@ function recordEpisode(s, key, outcome) {
 function bindSession(s) {
   const j = app.juice;
   s.on('grab', () => {
+    if (app.coach && !(s.mods && s.mods.autoLock)) app.coach.onUse('grab', controlScheme());
     buzz(18);
     punch(0.55);
   });
   s.on('release', () => {
+    if (app.coach) app.coach.onUse('drop', controlScheme());
     buzz(10);
     punch(0.4);
   });
@@ -1529,6 +1539,7 @@ function bindSession(s) {
     j.toast({ text: `Customs found ${e.n} mis-declared box${e.n === 1 ? '' : 'es'} on that ship`, kind: 'warn', silent: true });
   });
   s.on('horn', () => {
+    if (app.coach) app.coach.onUse('horn', controlScheme());
     app.crew.react('wave', 1.6);
     if (Math.random() < 0.4) audio.play('vox_laugh', { delay: 0.6, vol: 0.5 });
   });
@@ -1837,6 +1848,32 @@ async function warmShaders() {
 }
 
 /** Desktop, first launch: what the keys do, over the running game (never in the way, never blocking). */
+/** The first time a gamepad drives the crane: every button, once, on one card (it goes by itself). */
+function showPadIntro() {
+  if (save.data.flags.padIntro) return;
+  // (the keyboard's card gives way to the gamepad's: it is the gamepad in hand now)
+  const kc = $('keysintro');
+  if (kc && kc.classList.contains('gamepad')) return;
+  if (kc) kc.remove();
+  save.data.flags.padIntro = true;
+  save.commit();
+  const G = (...b) => b.map((x) => `<span class="gpad${x.length > 1 ? ' wide' : ''}">${x}</span>`).join('');
+  const el = h(
+    'div#keysintro.gamepad',
+    h('div.krow', { html: `${G('L')}<i>or</i>${G('D-pad')}<b>MOVE</b>` }),
+    h('div.krow', { html: `${G('RT')}<b>HOIST</b>${G('LT')}<b>LOWER</b>` }),
+    h('div.krow', { html: `${G('A')}<b>GRAB · DROP</b>${G('Y')}<b>VIEW</b>${G('B')}<b>HORN</b>` }),
+    h('button.kclose', { 'aria-label': 'Close', onclick: () => close(), html: icon('x') })
+  );
+  const close = () => {
+    if (!el.parentNode) return;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 300);
+  };
+  $('ui').appendChild(el);
+  setTimeout(close, 12000);
+}
+
 function showKeysIntro() {
   if ($('keysintro') || app.touchMode) return;
   save.data.flags.keysIntro = true;
@@ -1846,7 +1883,7 @@ function showKeysIntro() {
     'div#keysintro',
     h('div.krow.move', { html: `<span class="keys">${K('↑')}<span class="pair">${K('←', '↓', '→')}</span></span><i>or</i><span class="keys">${K('W')}<span class="pair">${K('A', 'S', 'D')}</span></span><b>MOVE</b>` }),
     h('div.krow', { html: `${K('E')}<b>HOIST</b>${K('Q')}<b>LOWER</b>` }),
-    h('div.krow', { html: `${K('SPACE')}<b>LOCK · DROP</b>` }),
+    h('div.krow', { html: `${K('SPACE')}<b>GRAB · DROP</b>${K('C')}<b>VIEW</b>${K('H')}<b>HORN</b>` }),
     h('button.kclose', { 'aria-label': 'Close', onclick: () => close(), html: icon('x') })
   );
   const close = () => {
@@ -2010,9 +2047,10 @@ async function boot() {
   }, touch: app.touchMode });
   app.coach = new Coach(
     save,
-    () => (app.touchMode ? (manualTouch() ? 'pad' : 'touch') : app.mouseMode ? 'mouse' : 'keys'),
+    () => controlScheme(),
     (v) => app.juice.project(v),
-    () => (manualTouch() ? app.touch.lockRect() : app.hud.dropRect())
+    () => (manualTouch() ? app.touch.lockRect() : app.hud.dropRect()),
+    (name) => (manualTouch() ? app.touch.rect(name) : null)
   );
   app.screens = new Screens(app);
   app.ctx = { scene, harbor: app.harbor, water: app.water, weather: app.weather, fx: app.fx, crane: app.crane, cams: app.cams, save, mobile };
@@ -2584,6 +2622,13 @@ function menuTargets(scr) {
 
 /** D-pad / stick moves a highlight between buttons, A presses, B goes back. */
 function padMenus() {
+  // a gamepad in hand: its own button hints everywhere, and its card the first time it drives
+  const gp = input.lastDevice === 'gamepad';
+  if (gp !== !!app._gpOn) {
+    app._gpOn = gp;
+    document.body.classList.toggle('gamepad', gp);
+  }
+  if (gp && app.mode === 'play' && !save.data.flags.padIntro) showPadIntro();
   if (input.lastDevice !== 'gamepad') {
     if (app._padFocus) {
       app._padFocus.classList.remove('padfocus');

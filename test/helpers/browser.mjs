@@ -181,7 +181,7 @@ export const injectDriver = (page) =>
 export const freshRun = (page, seed) =>
   page.evaluate(async (seed) => {
     const N = window.__nsc;
-    Object.assign(N.save.data.flags, { coach: 4, played: true, hud: 3, rookie: 5 });
+    Object.assign(N.save.data.flags, { coach: 4, played: true, hud: 3, rookie: 5, usedAll: true });
     N.app.setMouseMode(false);
     N.app.setTouchMode(false, true);
     if (N.app.session) N.app.session.phase = 'over';
