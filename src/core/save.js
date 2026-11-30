@@ -26,6 +26,8 @@ const defaults = () => ({
   fund: { n: 0, date: '', today: 0, total: 0 }, // port fund: daily ship only, capped per day
   awards: {},
   seen: {}, // the night's wrinkles already introduced (variety.js NOVELTIES): id -> true
+  weekly: { key: '', prog: {}, done: {}, prize: false }, // the weekly series (weekly.js)
+  promise: { ids: [] }, // wrinkles promised for the next night (the shift report says which)
   stats: { placed: 0, lost: 0, perfects: 0, earned: 0, playSeconds: 0, busted: 0, smuggled: 0 },
 });
 

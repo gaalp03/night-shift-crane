@@ -700,7 +700,9 @@ export class Session extends Emitter {
     if (this.attract) return 0;
     if (!this._firstLockDone) return 1;
     if (!this.endless) return 0;
-    return this.shipIndex === 0 ? 1 : this.shipIndex === 1 ? 0.5 : 0;
+    const base = this.shipIndex === 0 ? 1 : this.shipIndex === 1 ? 0.5 : 0;
+    // (a newcomer who is struggling keeps the full assist a ship longer: assistBoost = up to which ship)
+    return (this.assistBoost || 0) > this.shipIndex ? 1 : base;
   }
 
   _snapAssist(ctl, k) {

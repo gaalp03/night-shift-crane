@@ -371,7 +371,19 @@ export function endlessShip(n, seed) {
   }
   const rank = (m) => (m.type === 'heavy' ? 0 : m.type === 'long' ? 1 : 2);
   manifest.sort((a, b) => rank(a) - rank(b));
+  // the first ship's last box is a heavy one: the first new thing (and its reward) inside the first
+  // two minutes, with the snap assist still on (the deck is empty: there is room for it)
+  if (n === 0 && manifest.length > 2) {
+    const m = manifest[manifest.length - 1];
+    m.type = 'heavy';
+    m.check = false;
+    m.zone = zones[0];
+  }
   markHot(manifest, rng);
+  if (n === 0 && manifest[manifest.length - 1].hot && manifest.length > 2) {
+    manifest[manifest.length - 1].hot = false;
+    manifest[manifest.length - 2].hot = true;
+  }
   // weather turns slowly: a new stage every two ships, the storm not before the eleventh
   const stage = Math.floor(n / 2);
   const w = ENDLESS_WEATHER[Math.min(ENDLESS_WEATHER.length - 1, stage)];

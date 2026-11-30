@@ -780,6 +780,7 @@ export class Screens {
         app.level && app.level.checks ? h('div', { style: { color: 'var(--dim)', lineHeight: '1.35', marginTop: '0.5em' } }, tips) : null,
         app.level && app.level.order ? h('div.section-label', 'Foreman’s order') : null,
         app.level && app.level.order ? h('div', { style: { fontWeight: 700 } }, app.level.order.text) : null,
+        app.weeklyRow ? app.weeklyRow() : null,
         this._tomorrow(4)
       )
     );

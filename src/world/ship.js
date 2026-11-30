@@ -37,6 +37,7 @@ const HULLS = [
   { hull: 0xd9dee2, boot: 0x23465f, deck: 0x56606a, band: 0x1f6fb2 }, // Arctic Line
   { hull: 0x15171b, boot: 0x5a4419, deck: 0x2a2c30, band: 0xd4a73a }, // VIP gold
   { hull: 0x1a1f3d, boot: 0x7c2b25, deck: 0x343a52, band: 0x8fd3ff }, // Midnight Line
+  { hull: 0x241046, boot: 0x0d3b3f, deck: 0x2b2f45, band: 0x5dffc8 }, // Aurora Line (the weekly series)
 ];
 
 function wall(v, ax, az, bx, bz, y0, y1, thick, color) {

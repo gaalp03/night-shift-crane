@@ -222,7 +222,7 @@ export class Coach {
       if (need) {
         const n = this.used(sc, need.a);
         const auto = (need.a === 'hoist' && s.auto.hoist) || (need.a === 'grab' && s.auto.lock);
-        if (!auto && (n < KNOWN || (n < 6 && idle > REMIND)))
+        if (!auto && (n < KNOWN || (n < 6 && idle > (this.remind || REMIND))))
           p = { word: WORDS[need.a], keys: C[need.a], arrow: need.at, hand: pad && PAD_BTN[need.a] ? { mode: 'tap', to: 'btn:' + PAD_BTN[need.a] } : null };
       }
       if (!p) p = this._tip(s, sc, idle);

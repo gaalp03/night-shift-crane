@@ -35,7 +35,8 @@ import { Radio } from './ui/radio.js';
 import { DeepLight } from './world/deep.js';
 import { WetShine } from './world/shine.js';
 import { Tug, Seabirds } from './world/harborlife.js';
-import { NOVELTIES, newOn, LIVERIES, liveryFor } from './game/variety.js';
+import { NOVELTIES, newOn, LIVERIES, liveryFor, nextWrinkles, sayWrinkles, addFeature } from './game/variety.js';
+import { weekly, weeklyBump, WEEKLY_PRIZE, WEEKLY_CASH } from './game/weekly.js';
 import { BLACK_ORDER, CLIFFHANGERS, episodeFor, SHIFT_OPEN, SHIFT_BEATS, CHECK_INTRO, LONG_INTRO, BLACK_BOXES, BLACKOUT, SMUGGLE_FOUND, epilogue, OPENING_CALL, OPENING_NOTED, NIGHT_TEASERS } from './game/story.js';
 
 const $ = (id) => document.getElementById(id);
@@ -804,8 +805,9 @@ function showShipCard(s, e, cash) {
   };
   const night = save.data.night || 1;
   const k = nightShips(s);
-  const head = h('div.t1', { html: icon(e.complete ? 'check' : 'box') + `<span>NIGHT ${night} · ${e.placed}/${e.quota}<em> · Pier Seven</em></span>` });
-  const hour = h('div.hour', `${String((22 + k) % 24).padStart(2, '0')}:00 · ${SHIFT_SHIPS - k} ship${SHIFT_SHIPS - k === 1 ? '' : 's'} to 06:00`);
+  const om = app._oneMore && app._oneMore.s === s && app._oneMore.card ? app._oneMore : null;
+  const head = h('div.t1', { html: icon(e.complete ? 'check' : 'box') + (om ? `<span>ONE MORE · ${e.placed}/${e.quota}</span>` : `<span>NIGHT ${night} · ${e.placed}/${e.quota}<em> · Pier Seven</em></span>`) });
+  const hour = h('div.hour', om ? `07:00 · overtime pay ${e.complete ? '+$' + fmtNum(om.cash) : 'missed'} · night ${night} next` : `${String((22 + k) % 24).padStart(2, '0')}:00 · ${SHIFT_SHIPS - k} ship${SHIFT_SHIPS - k === 1 ? '' : 's'} to 06:00`);
   const teaser = night === 1 && k === 1 ? h('div.teaser', 'Tomorrow’s box has a name on it.') : null;
   // the card always ends on one named next goal, and this week's record
   const goal = cardGoal(s, e, cash);
@@ -955,8 +957,34 @@ function endShift(s, e, cash) {
   app.crew.react('cheer', 2.2);
   sdk.happytime();
   analytics.track('shift_end', { night: rep.night, ships: rep.ships, placed: rep.placed, perfects: rep.perfects, takings: rep.takings });
+  // the next night's headline: what is new (given to its first ships), and tomorrow's reward
+  const ids = nextWrinkles(d.seen || {});
+  d.promise = { ids: ids.slice() };
+  save.commit();
+  rep.next = ids;
   showShiftReport(s, e, cash, rep);
   app.after(2.5, showReturnPreview, s);
+}
+
+/** Overtime pay for the one extra ship a night can take after 06:00 (if she leaves full). */
+function oneMoreCash(night) {
+  return 150 + 25 * Math.min(10, night || 1);
+}
+
+/** The one extra ship's end: its overtime pay, its card, and the next night starts behind it. */
+function finishOneMore(s, e, cash) {
+  const om = app._oneMore;
+  om.done = true;
+  if (e.complete) {
+    earn(om.cash, s.ship.group.position);
+    app.juice.banner('OVERTIME PAID', `One more ship · +$${fmtNum(om.cash)}`, 2600);
+    audio.play('sting_levelup', { vol: 0.8 });
+  }
+  analytics.track('one_more_done', { night: om.night, complete: e.complete ? 1 : 0 });
+  om.card = true;
+  showShipCard(s, e, cash);
+  om.card = false;
+  nextNight(s);
 }
 
 function nextNight(s) {
@@ -968,6 +996,64 @@ function nextNight(s) {
   startNight(s);
   // (the job line for the night's first ship comes when she docks)
   app._nightJob = true;
+}
+
+/** Progress on the weekly series; a task done pays, all seven bring the rare livery. */
+function weeklyAdd(id, amount) {
+  const s = app.session;
+  if (!s || s.attract || !(s.endless || (s.level && s.level.daily))) return;
+  const r = weeklyBump(save.data, id, amount);
+  if (!r.completed.length && !r.prize) return;
+  save.commit();
+  const W = weekly(save.data);
+  for (const t of r.completed) {
+    earn(WEEKLY_CASH, null);
+    app.juice.toast({ text: `WEEKLY ${W.count}/7 · ${t.text} · +$${WEEKLY_CASH}`, kind: 'good', key: 'weekly' + t.id, dur: 4200 });
+    analytics.track('weekly_task', { task: t.id, count: W.count });
+  }
+  if (r.prize) {
+    app.after(1.5, () => {
+      app.juice.banner('WEEKLY SERIES COMPLETE', `${WEEKLY_PRIZE.name} · her ships call at Pier Seven`, 3200);
+      audio.play('sting_win3', { vol: 0.8 });
+      sdk.happytime();
+    }, s);
+    analytics.track('weekly_prize', {});
+  }
+}
+
+/** The weekly series in one row: seven days (done, open, still locked), today's task and the prize. */
+function weeklyRow() {
+  const W = weekly(save.data);
+  const pips = W.tasks.map((t) => `<i class="wd${t.done ? ' done' : t.open ? ' open' : ''}" title="Day ${t.day}: ${t.text}">${t.day}</i>`).join('');
+  const cur = W.current;
+  const txt = W.prize ? `${WEEKLY_PRIZE.name} won` : cur ? `${cur.text} ${cur.v}/${cur.n}` : W.tomorrow ? `Tomorrow: ${W.tomorrow.text}` : 'All done for today';
+  return h('div.weeklyrow', { html: `<div class="wh">${icon('trophy')}<b>WEEKLY ${W.count}/7</b><span class="wp">${pips}</span></div><div class="wt"><span>${txt}</span><em>${W.prize ? '' : 'prize: ' + WEEKLY_PRIZE.name}</em></div>` });
+}
+app.weeklyRow = weeklyRow;
+
+/**
+ * The first minutes adapt: a box lost (or a long stall) in the first three ships keeps the full snap
+ * assist for this ship and the next, and the hints come back sooner; three clean landings on the first
+ * ship and the basics count as known (no more nagging).
+ */
+function adaptFirstMinutes(s, e) {
+  if (!s.endless || s.attract || s.shipIndex > 2) return;
+  if (e && e.grade) {
+    const A = (app._adapt = app._adapt || { clean: 0 });
+    A.clean = e.grade === 'perfect' || e.grade === 'great' ? A.clean + 1 : 0;
+    if (A.clean >= 3 && s.shipIndex === 0 && !A.quick) {
+      A.quick = true;
+      const sc = controlScheme();
+      for (const a of ['move', 'lower', 'hoist', 'grab', 'drop']) while (app.coach.used(sc, a) < 2) app.coach.onUse(a, sc);
+      analytics.track('adapt', { kind: 'quick' });
+    }
+  }
+}
+function adaptStruggle(s, why) {
+  if (!s.endless || s.attract || s.shipIndex > 2) return;
+  s.assistBoost = Math.max(s.assistBoost || 0, s.shipIndex + 2);
+  app.coach.remind = 4;
+  analytics.track('adapt', { kind: 'struggle', why, ship: s.shipIndex + 1 });
 }
 
 /** The 7-day ladder as a row of days: owned ones ticked, tomorrow's lit. */
@@ -997,6 +1083,21 @@ function showShiftReport(s, e, cash, rep) {
   const goal = cardGoal(s, e, cash);
   const L = save.data.login || { streak: 1 };
   const tomorrow = Math.min(7, (L.streak || 1) + 1);
+  // tomorrow, said plainly: the ladder's reward, and what is new on the next night
+  const st = L.streak || 1;
+  const rew = ladderAt(st + 1).now || ladderAt(st).next;
+  const extra = oneMoreCash(rep.night);
+  const oneMore = () => {
+    if (done) return;
+    done = true;
+    card.classList.add('out');
+    setTimeout(() => card.remove(), 300);
+    app._oneMore = { s, night: rep.night, cash: extra, done: false };
+    s.swapHold = 0;
+    if (s.phase === 'swap') s.hurrySwap();
+    app.juice.toast({ text: `One more ship · +$${fmtNum(extra)} if she leaves full`, kind: 'good', key: 'onemore', dur: 3600 });
+    analytics.track('one_more', { night: rep.night });
+  };
   const teaser = NIGHT_TEASERS[(rep.night - 1) % NIGHT_TEASERS.length];
   const R = (k, v) => `<div class="srow"><span>${k}</span><b>${v}</b></div>`;
   const card = h(
@@ -1007,7 +1108,9 @@ function showShiftReport(s, e, cash, rep) {
     h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') }),
     h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
     dailyRow(),
-    h('div.wkladder', { html: `<div class="lhead">${icon('gift')}<span>DAILY LADDER · TOMORROW: DAY ${tomorrow}</span></div>` + ladderRow(tomorrow) }),
+    h('div.wkladder', { html: `<div class="lhead">${icon('gift')}<span>TOMORROW · DAY ${tomorrow}${rew ? ': ' + rew.name : ''}</span></div>` + ladderRow(tomorrow) }),
+    rep.next && rep.next.length ? h('div.nextnight', { html: icon('star') + `<span>Next night: <b>${sayWrinkles(rep.next)}</b></span>` }) : null,
+    weeklyRow(),
     h(
       'div.acts',
       app.dailyUnlocked()
@@ -1021,6 +1124,7 @@ function showShiftReport(s, e, cash, rep) {
             html: icon('moon') + `<span>${app.dailyRecord().scored ? 'Practice' : 'Daily'}</span>`,
           })
         : null,
+      h('button.btn.teal.big.onemore', { onclick: () => oneMore(), html: icon('next') + `<span>One more ship · +$${fmtNum(extra)}</span>` }),
       h('button.btn.primary.big', { onclick: () => close(), html: icon('next') + `<span>Night ${rep.night + 1}</span>` })
     )
   );
@@ -1318,6 +1422,7 @@ function bindSession(s) {
     app.hitStop = 0.12;
   });
   s.on('strike', (e) => {
+    adaptStruggle(s, 'lost');
     const left = e.max - e.strikes;
     // the main shift never ends on a lost box: another one is sent, the ship can still be filled
     j.toast({
@@ -1369,8 +1474,12 @@ function bindSession(s) {
     // every ship is a checkpoint: the pay and the save land together
     save.data.stats.ships = (save.data.stats.ships || 0) + 1;
     save.checkpoint();
-    if (s.endless && nightShips(s) >= SHIFT_SHIPS) endShift(s, e, cash);
+    if (s.endless && app._oneMore && app._oneMore.s === s && !app._oneMore.done) finishOneMore(s, e, cash);
+    else if (s.endless && nightShips(s) >= SHIFT_SHIPS) endShift(s, e, cash);
     else showShipCard(s, e, cash);
+    // the weekly series: full ships, and the big ones
+    if (e.complete) weeklyAdd('ships', 1);
+    if ((e.vip && e.vip.won) || (e.storm && e.storm.won)) weeklyAdd('big', 1);
     // a new operator's HUD fills in one ship at a time
     if (s.endless && save.data.flags.hud < 3) {
       save.data.flags.hud = Math.min(3, e.n);
@@ -1426,7 +1535,25 @@ function bindSession(s) {
     j.toast({ text: e.def.storm ? `STORM SHIP · ${e.def.ship.name} inbound` : `${e.def.ship.name} inbound`, kind: e.def.storm ? 'warn' : 'info', dur: 3200 });
   });
   // ---- the night's variety (variety.js): goals, tags, rare events
+  s.on('placed', (e) => {
+    s._lastPlacedAt = s.elapsed;
+    weeklyAdd('boxes', 1);
+    if (e.grade === 'perfect') weeklyAdd('perfect', 1);
+    if (s.combo >= 2) weeklyAdd('combo', s.combo);
+    // the first heavy box ever set down: its own reward, inside the first two minutes
+    if (e.cargo && e.cargo.type === 'heavy' && !save.data.flags.firstHeavy && s.endless) {
+      save.data.flags.firstHeavy = true;
+      save.commit();
+      const p = e.cargo.mesh.getWorldPosition(new THREE.Vector3());
+      app.after(0.5, () => {
+        j.burst({ text: 'FIRST HEAVY', pos: p, kind: 'perfect', sub: '+$100', big: true });
+        earn(100, p);
+      }, s);
+    }
+    adaptFirstMinutes(s, e);
+  });
   s.on('shipGoal', (e) => {
+    weeklyAdd('goals', 1);
     j.burst({ text: 'GOAL!', pos: e.pos || s.rig.sprPos.clone(), kind: 'perfect', sub: `${e.goal.text} · +$${e.goal.reward}`, big: true });
     audio.play('sting_levelup', { vol: 0.7 });
     earn(e.goal.reward, e.pos || s.rig.sprPos.clone());
@@ -1438,6 +1565,7 @@ function bindSession(s) {
     app._rushBox = e.cargo;
   });
   s.on('rushDone', (e) => {
+    weeklyAdd('rush', 1);
     j.burst({ text: 'RUSH BEATEN', pos: e.pos, kind: 'great', sub: `+$${e.cash}` });
     earn(e.cash, e.pos);
     app._rushBox = null;
@@ -1486,6 +1614,13 @@ function bindSession(s) {
   s.on('finish', (res) => onFinish(s, res));
   // ---- the Pier Seven file
   s.on('truck', ({ cargo }) => {
+    const ty = cargo && cargo.type;
+    if (ty && NOVELTIES[ty] && !save.data.seen[ty] && s.endless && !cargo.black) {
+      save.data.seen[ty] = true;
+      save.commit();
+      noteNovel(s, ty);
+      j.toast({ text: 'NEW · ' + NOVELTIES[ty], kind: 'new', key: 'new' + ty, dur: 4600 });
+    }
     const box = BLACK_BOXES[cargo.episode || s.level.id];
     if (cargo.black) {
       app.harbor.surge = 1.6;
@@ -2326,11 +2461,27 @@ function noteNovel(s, id) {
   L.push({ id, ship: s.shipIndex + 1, t: Math.round(s.elapsed), wall: Math.round(performance.now() / 1000) });
 }
 
+/** What the shift report promised ("next night: a fog bank and a VIP ship") rides on that night's 2nd and 3rd ships. */
+function promised(def) {
+  const P = save.data.promise;
+  const s = app.session;
+  if (!def || !P || !P.ids || !P.ids.length || !s || !s.endless) return def;
+  // (this ship's place in the night: she is built while the one before her is still being worked)
+  const k = nightShips(s) + (s.phase === 'play' ? 2 : 1);
+  if (k < 2 || k > 4) return def;
+  if (addFeature(def, P.ids[0])) {
+    P.ids.shift();
+    save.commit();
+  }
+  return def;
+}
+
 /** Ship liveries open up as the port's reputation grows (lifetime ships worked); a VIP ship wears gold. */
 function livery(def) {
   if (!def || !def.ship) return def;
+  def = promised(def);
   const ships = save.data.stats.ships || 0;
-  const L = liveryFor(ships, def.n || 0, def.vip);
+  const L = liveryFor(ships, def.n || 0, def.vip, save.data.unlocks || {});
   if (L != null) def.ship = { ...def.ship, style: L };
   // a livery unlocked since the last ship: her first call, said once
   const got = LIVERIES.filter((x) => ships >= x.at);
@@ -3014,6 +3165,11 @@ function tick(raw) {
   // coaching (one prompt at a time) and the automatic helpers it hands out
   if (app.mode === 'play' && s && !s.attract && !app.tutorial) {
     app.coach.update(s, (performance.now() - (app.lastInput || 0)) / 1000);
+    // a long stall on one of the first ships: the assist stays on, the hints come back sooner
+    if (s.endless && s.shipIndex <= 2 && s.phase === 'play' && !s.attract && s._stallShip !== s.shipIndex && s.elapsed - Math.max(s._lastPlacedAt || 0, s._dockedAt || 0) > 45) {
+      s._stallShip = s.shipIndex;
+      adaptStruggle(s, 'stall');
+    }
     app.coach.tick(dt);
   } else app.coach.hide();
   // a heartbeat for the night crew's clock

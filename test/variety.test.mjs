@@ -62,8 +62,10 @@ test('ship goals turn: precision, speed, combo, zero-sway and clean runs all com
   }
   for (const k of ['load', 'precision', 'speed', 'combo', 'steady', 'clean']) assert.ok(kinds.has(k), 'goal kind ' + k);
   assert.ok(vip >= 1 && storm >= 2 && bonus >= 1 && rush >= 1 && tight >= 1, JSON.stringify({ vip, storm, bonus, rush, tight }));
-  // the first two ships are plain: a newcomer learns the crane before the wrinkles
-  assert.deepEqual(endlessShip(0, 5).features, []);
+  // the first ship is plain but for one heavy box at the end (the first new thing, inside two minutes)
+  assert.deepEqual(endlessShip(0, 5).features, ['heavy']);
+  assert.equal(endlessShip(0, 5).manifest.at(-1).type, 'heavy');
+  assert.notEqual(endlessShip(0, 5).manifest[0].type, 'heavy', 'never the box that hangs at the start');
   assert.equal(endlessShip(0, 5).goal.kind, 'load');
 });
 

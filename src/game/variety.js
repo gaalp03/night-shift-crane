@@ -190,12 +190,96 @@ export const LIVERIES = [
 ];
 export const VIP_STYLE = 8;
 
+/** The weekly series' prize (weekly.js): a rare livery, in the mix once won. */
+export const RARE_LIVERY = { id: 'livery_aurora', style: 10, name: 'Aurora Line' };
+
 /** The hull style for ship `n` of a run, given the lifetime ships worked (null: keep the default). */
-export function liveryFor(ships, n, vip) {
+export function liveryFor(ships, n, vip, unlocks = {}) {
   if (vip) return VIP_STYLE;
   const open = LIVERIES.filter((l) => ships >= l.at);
+  if (unlocks[RARE_LIVERY.id]) open.push(RARE_LIVERY);
   if (!open.length) return null;
   // half the ships wear one of the liveries already unlocked, the rest the old house colours
   const k = (n * 7 + 3) % (open.length * 2);
   return k < open.length ? open[k].style : null;
+}
+
+/** What a wrinkle is called in a sentence ("tomorrow: a fog bank and a VIP ship"). */
+export const NAMES = {
+  heavy: 'heavy boxes',
+  check: 'spot checks',
+  fragile: 'fragile boxes',
+  long: 'forty-footers',
+  reefer: 'reefers',
+  storm: 'a storm ship',
+  goal: 'ship goals',
+  gusts: 'gusts',
+  bonus: 'a lucky box',
+  rush: 'a rush order',
+  gull: 'a hitch-hiking gull',
+  vip: 'a VIP ship',
+  tight: 'a tight slot',
+  hazmat: 'hazmat',
+  tug: 'a tug wake',
+  fog: 'a fog bank',
+  swell: 'a swell',
+  power: 'a power dip',
+  inspector: 'a customs inspector',
+};
+// (what can be promised for the next night: wrinkles a ship can simply be given)
+const PROMISABLE = ['gusts', 'bonus', 'rush', 'vip', 'tight', 'fog', 'swell', 'gull', 'tug', 'power', 'inspector'];
+
+/**
+ * The next night's headline: the first wrinkles in the schedule this player has not met yet (or,
+ * once they have met them all, two at random) — they are then given to the night's first ships.
+ */
+export function nextWrinkles(seen, k = 2, rnd = Math.random) {
+  const order = SCHEDULE.flatMap((s) => s.add).filter((f) => PROMISABLE.includes(f));
+  const fresh = order.filter((f) => !seen[f]);
+  if (fresh.length) return fresh.slice(0, k);
+  const pool = PROMISABLE.slice();
+  const out = [];
+  while (out.length < k && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
+  return out;
+}
+
+/** "a fog bank and a VIP ship" */
+export function sayWrinkles(ids) {
+  const w = ids.map((i) => NAMES[i] || i);
+  return w.length <= 1 ? w.join('') : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];
+}
+
+/** Give a ship one wrinkle (a promised one). False when this ship cannot take it (e.g. VIP on a storm ship). */
+export function addFeature(def, id, rnd = Math.random) {
+  const man = def.manifest || [];
+  const free = (m) => !m.check && !m.black && !m.hot && !m.rush && !m.bonus && !m.tight && !m.discharge && m.type !== 'long';
+  const pick = () => man.filter((m) => m.type === 'std' && free(m)).pop() || man.filter(free).pop();
+  const w = (def.weather = { ...def.weather });
+  if (id === 'fog' || id === 'swell') {
+    if (def.storm) return false;
+    if (id === 'fog') w.fog = Math.max(w.fog || 0, 0.042);
+    else {
+      w.sea = Math.max(w.sea || 0, 1.05);
+      w.wind = Math.min(w.wind == null ? 0.6 : w.wind, 0.7);
+    }
+    def[id === 'fog' ? 'fogBank' : 'swell'] = true;
+  } else if (id === 'gusts') {
+    w.gusts = Math.max(w.gusts || 0, 0.6);
+    def.gusts = true;
+  } else if (id === 'rush' || id === 'bonus' || id === 'tight') {
+    const m = pick();
+    if (!m) return false;
+    if (id === 'rush') m.rush = 34;
+    else m[id] = true;
+  } else if (id === 'vip') {
+    if (def.storm) return false;
+    def.vip = true;
+    def.name = 'VIP ship';
+    def.ship = { ...def.ship, style: VIP_STYLE };
+    if (def.goal) def.goal = { kind: 'load', n: def.quota, reward: 0, text: `Load all ${def.quota}` };
+  } else if (RARE.includes(id)) {
+    def.rare = { kind: id, at: Math.round(14 + rnd() * 8) };
+  } else return false;
+  def.features = [...new Set([...(def.features || []), id])];
+  return true;
 }
