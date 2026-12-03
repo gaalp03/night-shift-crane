@@ -1123,7 +1123,6 @@ function nextNight(s) {
   startNight(s);
   // (the job line for the night's first ship comes when she docks)
   app._nightJob = true;
-  app.after(0.6, () => announceNight(s), s);
 }
 
 /** Progress on the weekly series; a task done pays, all seven bring the rare livery. */
@@ -1764,12 +1763,15 @@ function bindSession(s) {
     j.toast({ text: e.n >= e.max ? 'Storm ship: she is sailing!' : `Storm ship: ${e.n}/${e.max} lost · one more and she sails`, kind: 'warn', key: 'stormloss', dur: 3600 });
   });
   s.on('shipDocked', (e) => {
+    const nightOpens = app._nightJob;
     if (app._nightJob) {
       app._nightJob = false;
       showJobLine(s, s.level, nightTag());
     }
     const goalTxt = e.def.goal && e.def.goal.kind !== 'load' ? ` · Goal: ${e.def.goal.text}` : '';
     if (s.rushHour) j.toast({ text: `SHIP ${e.n} · ${e.def.manifest.length} boxes · ${Math.ceil(s.time)}s left`, kind: 'info', key: 'rushdock', dur: 1800 });
+    // (a special night is said as its first ship comes alongside)
+    else if (nightOpens && nightMod(save.data.night || 1)) announceNight(s);
     else if (e.def.storm) j.banner('STORM SHIP', `Load all ${e.def.manifest.filter((m) => !m.black).length} in ${Math.round(s.timeTotal)}s · ${STORM_LOSSES} lost and she sails · double pay`, 3200);
     else if (e.def.vip) j.banner('VIP SHIP', `${e.def.ship.name} · triple bonus if she leaves full`, 3000);
     else j.banner(e.def.ship.name, `Ship ${e.n} · ${e.def.manifest.filter((m) => !m.black).length} boxes · ${Math.round(s.timeTotal)}s${goalTxt}`, 2600);
