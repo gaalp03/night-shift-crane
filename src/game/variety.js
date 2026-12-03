@@ -24,6 +24,7 @@ export const NOVELTIES = {
   swell: 'Swell — the deck rises and falls, time your set-down',
   power: 'Power dip — the floodlights flicker, the guides stay on',
   inspector: 'Customs inspector — a surprise spot check on the next box',
+  bullion: 'Bullion — it pays in full only for a PERFECT or GREAT landing',
 };
 
 /** When each wrinkle is guaranteed to appear first (0-based ship of the night). */
@@ -63,6 +64,12 @@ function goalFor(kind, n, quota) {
   const reward = { load: 0, precision: 120, speed: 140, combo: 140, steady: 130, clean: 110 }[kind] + k * 40;
   const nn = kind === 'precision' || kind === 'steady' ? Math.min(target, quota) : target;
   return { kind, n: nn, reward, text: GOALS[kind].text({ n: nn }) };
+}
+
+/** The box that becomes bullion: a plain one if there is one, else any light box with no papers to check. */
+function bullionPick(man) {
+  const ok = (m) => !m.check && !m.black && !m.discharge && !m.hot && m.type !== 'long' && m.type !== 'heavy' && m.type !== 'hazmat' && m.type !== 'bullion';
+  return man.find((m) => ok(m) && m.type === 'std' && !m.rush && !m.tight) || man.find((m) => ok(m) && !m.rush && !m.tight) || man.find(ok) || null;
 }
 
 /**
@@ -117,6 +124,11 @@ export function decorate(def, n, rng) {
       feats.add('bonus');
     }
   }
+  // from the second night's worth of ships, the odd bullion box
+  if (n >= 12 && !storm && rng.chance(0.3)) {
+    const p = bullionPick(man);
+    if (p) p.type = 'bullion';
+  }
   // the cargo types on their first-appearance ship, guaranteed
   for (const t of ['reefer', 'hazmat'])
     if (due.has(t) && !man.some((m) => m.type === t)) {
@@ -155,7 +167,7 @@ export function decorate(def, n, rng) {
   // what is on this ship that a newcomer may not have met (main shows the lines it has not shown)
   const has = new Set([...feats]);
   for (const m of man) {
-    if (m.type === 'heavy' || m.type === 'fragile' || m.type === 'long' || m.type === 'reefer' || m.type === 'hazmat') has.add(m.type);
+    if (m.type === 'heavy' || m.type === 'fragile' || m.type === 'long' || m.type === 'reefer' || m.type === 'hazmat' || m.type === 'bullion') has.add(m.type);
     if (m.check) has.add('check');
   }
   if (storm) has.add('storm');
@@ -225,6 +237,7 @@ export const NAMES = {
   swell: 'a swell',
   power: 'a power dip',
   inspector: 'a customs inspector',
+  bullion: 'a bullion box',
 };
 // (what can be promised for the next night: wrinkles a ship can simply be given)
 const PROMISABLE = ['gusts', 'bonus', 'rush', 'vip', 'tight', 'fog', 'swell', 'gull', 'tug', 'power', 'inspector'];
@@ -282,4 +295,95 @@ export function addFeature(def, id, rnd = Math.random) {
   } else return false;
   def.features = [...new Set([...(def.features || []), id])];
   return true;
+}
+
+
+/**
+ * Special nights: every other night from the third, a night with a theme — the whole night is stormy,
+ * foggy, full of VIPs, of bullion or of rush orders — and it pays more. Announced at the 06:00 before.
+ */
+export const NIGHT_MODS = {
+  storm: { id: 'storm', name: 'STORM NIGHT', line: 'gusts all night, heavy weather', pay: 1.5, icon: 'bolt' },
+  fog: { id: 'fog', name: 'FOG NIGHT', line: 'a fog bank on every ship', pay: 1.3, icon: 'fog' },
+  vip: { id: 'vip', name: 'VIP NIGHT', line: 'every third ship a VIP', pay: 1.25, icon: 'star' },
+  bullion: { id: 'bullion', name: 'BULLION NIGHT', line: 'a bullion box on every ship', pay: 1.25, icon: 'coin' },
+  rush: { id: 'rush', name: 'RUSH NIGHT', line: 'a rush order on every ship', pay: 1.3, icon: 'clock' },
+};
+const NIGHT_ORDER = ['storm', 'bullion', 'fog', 'rush', 'vip'];
+
+/** The theme of night `night` (1-based), or null for an ordinary night. */
+export function nightMod(night) {
+  if (!night || night < 3 || night % 2 === 0) return null;
+  return NIGHT_MODS[NIGHT_ORDER[((night - 3) / 2) % NIGHT_ORDER.length]];
+}
+
+/** Dress a ship for the night's theme (`k`: her place in the night, 1-based). */
+export function applyNight(def, mod, k = 1) {
+  if (!def || !mod) return def;
+  def.nightMod = mod.id;
+  const w = (def.weather = { ...def.weather });
+  const free = (m) => !m.check && !m.black && !m.hot && !m.rush && !m.bonus && !m.tight && !m.discharge && m.type !== 'long';
+  if (mod.id === 'storm') {
+    w.rain = Math.max(w.rain || 0, 0.85);
+    w.wind = Math.max(w.wind || 0, 1.2);
+    w.gusts = Math.max(w.gusts || 0, 0.8);
+    w.sea = Math.max(w.sea || 0, 0.6);
+    w.storm = Math.max(w.storm || 0, 0.5);
+    def.gusts = true;
+  } else if (mod.id === 'fog') addFeature(def, 'fog');
+  else if (mod.id === 'vip' && k % 3 === 2) addFeature(def, 'vip');
+  else if (mod.id === 'bullion') {
+    const m = bullionPick(def.manifest || []);
+    if (m) m.type = 'bullion';
+    def.features = [...new Set([...(def.features || []), 'bullion'])];
+  } else if (mod.id === 'rush') addFeature(def, 'rush');
+  return def;
+}
+
+/** A night's medal against the best night before it (none for the very first night on the books). */
+export function nightMedal(takings, prevBest) {
+  if (!prevBest || takings <= 0) return null;
+  if (takings > prevBest) return { id: 'gold', name: 'GOLD', text: 'beat your best night' };
+  if (takings >= prevBest * 0.85) return { id: 'silver', name: 'SILVER', text: 'within 15% of your best' };
+  if (takings >= prevBest * 0.65) return { id: 'bronze', name: 'BRONZE', text: 'within 35% of your best' };
+  return null;
+}
+
+// ---------------------------------------------------------------- Rush Hour
+
+/** Rush Hour: three minutes on the clock, quick three-box ships, every full ship +RUSH_BONUS s. */
+export const RUSH = { time: 180, perShip: 3, bonus: 12, medals: [{ id: 'bronze', name: 'BRONZE', at: 2500 }, { id: 'silver', name: 'SILVER', at: 5000 }, { id: 'gold', name: 'GOLD', at: 8500 }, { id: 'platinum', name: 'PLATINUM', at: 12000 }] };
+
+/** The medal a Rush Hour score earns (null below bronze). */
+export function rushMedal(score) {
+  let m = null;
+  for (const x of RUSH.medals) if (score >= x.at) m = x;
+  return m;
+}
+
+/** Make an Overtime ship a Rush Hour ship: three boxes, no wrinkles but the odd lucky box. */
+export function rushShip(def) {
+  if (!def) return def;
+  const keep = (def.manifest || []).filter((m) => !m.black && !m.check && m.type !== 'long' && m.type !== 'hazmat').slice(0, RUSH.perShip);
+  while (keep.length < RUSH.perShip && def.manifest[keep.length]) keep.push({ ...def.manifest[keep.length], type: 'std', check: false, black: false });
+  for (const m of keep) {
+    m.rush = 0;
+    m.tight = false;
+    if (m.type === 'heavy' && keep.indexOf(m) > 0) m.type = 'std';
+  }
+  def.manifest = keep;
+  def.quota = keep.length;
+  def.preload = (def.preload || []).filter((p) => !p.discharge).slice(0, 2);
+  def.rushHour = true;
+  def.rare = null;
+  def.gusts = false;
+  def.vip = false;
+  def.storm = false;
+  def.swell = false;
+  def.fogBank = false;
+  def.goal = { kind: 'load', n: keep.length, reward: 0, text: `Load all ${keep.length}` };
+  def.roundTime = RUSH.time;
+  def.name = 'Rush Hour';
+  def.features = [];
+  return def;
 }

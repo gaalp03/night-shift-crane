@@ -35,7 +35,7 @@ import { Radio } from './ui/radio.js';
 import { DeepLight } from './world/deep.js';
 import { WetShine } from './world/shine.js';
 import { Tug, Seabirds } from './world/harborlife.js';
-import { NOVELTIES, newOn, LIVERIES, liveryFor, nextWrinkles, sayWrinkles, addFeature } from './game/variety.js';
+import { NOVELTIES, newOn, LIVERIES, liveryFor, nextWrinkles, sayWrinkles, addFeature, nightMod, applyNight, RUSH, rushMedal, rushShip, nightMedal } from './game/variety.js';
 import { weekly, weeklyBump, WEEKLY_PRIZE, WEEKLY_CASH } from './game/weekly.js';
 import { BLACK_ORDER, CLIFFHANGERS, episodeFor, SHIFT_OPEN, SHIFT_BEATS, CHECK_INTRO, LONG_INTRO, BLACK_BOXES, BLACKOUT, SMUGGLE_FOUND, epilogue, OPENING_CALL, OPENING_NOTED, NIGHT_TEASERS } from './game/story.js';
 
@@ -218,10 +218,25 @@ const app = {
   },
   startEndless(first = false, boot = false, seedIn = null) {
     const seed = seedIn == null ? Math.floor(Math.random() * 1e9) : seedIn;
-    return beginRun(endlessShip(0, seed), { seed, first: first === true, boot });
+    const def = endlessShip(0, seed);
+    // a special night dresses her first ship too
+    const mod = nightMod(save.data.night || 1);
+    if (mod && !first) applyNight(def, mod, 1);
+    return beginRun(def, { seed, first: first === true, boot });
+  },
+  /** Rush Hour: three minutes, quick three-box ships, a medal at the end. */
+  startRush() {
+    const seed = Math.floor(Math.random() * 1e9);
+    analytics.track('rush_start', { best: (save.data.rush && save.data.rush.best) || 0 });
+    return beginRun(rushShip(endlessShip(2, seed)), { seed });
+  },
+  /** Rush Hour opens once the first few ships are behind you. */
+  rushUnlocked() {
+    return (save.data.stats.ships || 0) >= 3;
   },
   retry() {
     if (!app.level) return app.gotoTitle();
+    if (app.level.rushHour) return app.startRush();
     if (app.level.endless) return app.startEndless();
     return beginRun(app.level);
   },
@@ -590,8 +605,10 @@ async function runIntro(level, s, opts = {}) {
     app.cams.setMode('chase', 0);
   } else {
     app.cams.setMode(save.data.settings.cabDefault ? 'cab' : 'chase', 1.2);
-    const t1 = level.endless ? 'CLOCKED IN' : level.daily ? 'TONIGHT’S SHIFT' : `SHIFT ${String(level.n).padStart(2, '0')}`;
-    const t2 = level.endless ? s.ship.name : level.daily ? level.twists.map((t) => t.name).join(' · ') : `${level.name} · ${level.clock}`;
+    const mod = level.endless && !level.rushHour ? nightMod(save.data.night || 1) : null;
+    const rb = (save.data.rush && save.data.rush.best) || 0;
+    const t1 = level.rushHour ? 'RUSH HOUR' : mod ? mod.name : level.endless ? 'CLOCKED IN' : level.daily ? 'TONIGHT’S SHIFT' : `SHIFT ${String(level.n).padStart(2, '0')}`;
+    const t2 = level.rushHour ? `3 minutes · full ship +${RUSH.bonus}s${rb ? ' · best ' + fmtNum(rb) : ''}` : mod ? `Night ${save.data.night || 1} · ${mod.line} · ×${mod.pay} pay` : level.endless ? s.ship.name : level.daily ? level.twists.map((t) => t.name).join(' · ') : `${level.name} · ${level.clock}`;
     j.banner(t1, t2, 2000);
     audio.play('sax_start', { vol: 0.8, delay: 0.15 });
     // (on a fresh page load the player is at the controls at once; the camera settles while they play)
@@ -603,7 +620,10 @@ async function runIntro(level, s, opts = {}) {
   app.mode = 'play';
   showHud(true);
   s.start();
-  if (level.endless) {
+  if (level.rushHour) {
+    s.onShip = (def) => rushShip(def);
+    app.hud.setMoney(save.data.money, app.canUpgrade());
+  } else if (level.endless) {
     // tonight's episode of the Pier Seven file rides in on the second ship
     s.onShip = (def, n) => livery(berthShip(injectEpisode(def, n), s));
     if (opts.first || (save.data.flags.coach || 0) === 0) s.prehook(!!opts.first);
@@ -615,9 +635,9 @@ async function runIntro(level, s, opts = {}) {
     app.hud.setMoney(save.data.money, app.canUpgrade());
   }
   // the job, from second zero: what to load and how long there is
-  showJobLine(s, level);
+  showJobLine(s, level, level.rushHour ? 'RUSH HOUR' : nightTag());
   app._shipMoney0 = save.data.money;
-  if (level.endless) startNight(s);
+  if (level.endless && !level.rushHour) startNight(s);
   if (level.feature && !(save.data.shifts[level.id] || {}).stars) {
     j.toast({ text: `${level.feature.title}: ${level.feature.text}`, kind: 'info', dur: 7000 });
     if (level.also) app.after(7.5, () => j.toast({ text: `${level.also.title}: ${level.also.text}`, kind: 'info', dur: 7000 }), s);
@@ -822,6 +842,8 @@ function showShipCard(s, e, cash) {
   const goalRow = h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') + (goal.sub ? `<small>${goal.sub}</small>` : '') });
   const wk = d.week && d.week.key === weekKey() ? d.week : null;
   const runScore = Math.max(0, Math.round(s.score));
+  const gp = om ? null : ghostPace(s);
+  const paceRow = gp ? h('div.pacerow' + (gp.diff >= 0 ? '.ahead' : '.behind'), { html: icon('trophy') + `<span>VS BEST NIGHT · SHIP ${gp.ship}</span><b>${gp.diff >= 0 ? '+$' + fmtNum(gp.diff) + ' AHEAD' : '−$' + fmtNum(-gp.diff) + ' BEHIND'}</b>` }) : null;
   const weekRow = h('div.weekrec', {
     html: icon('trophy') + (wk && wk.best ? `<span>WEEK BEST <b>${fmtNum(wk.best)}</b></span><span class="you">${runScore > wk.best ? 'NEW BEST ' : 'YOU '}${fmtNum(runScore)}</span>` : `<span>WEEK RECORD: <b>OPEN</b></span><span class="you">YOU ${fmtNum(runScore)}</span>`),
   });
@@ -889,7 +911,7 @@ function showShipCard(s, e, cash) {
   // this ship's own goal: met (and paid) or missed
   const sg = e.goal && e.goal.kind !== 'load' ? h('div.shipgoal' + (e.goal.done ? '.ok' : ''), { html: icon(e.goal.done ? 'check' : 'x') + `<span>${e.goal.text}</span><b>${e.goal.done ? '+$' + fmtNum(e.goal.reward) : 'missed'}</b>` }) : null;
   const vipRow = e.vip ? h('div.stormnext.vip', { html: icon('star') + `<span>${e.vip.won ? 'VIP ship full · triple bonus' : 'VIP ship not full · no VIP bonus'}</span>` }) : null;
-  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, weekRow, acts);
+  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, paceRow || weekRow, acts);
   root.appendChild(card);
   // it never blocks: the card goes by itself when the next ship is alongside
   const watch = setInterval(() => {
@@ -945,7 +967,90 @@ function nightShips(s) {
 }
 
 function startNight(s) {
-  app.nightStart = { s, ships: s.stats.ships || 0, placed: s.stats.placed || 0, perfect: s.stats.perfect || 0, earned: save.data.stats.earned || 0 };
+  app.nightStart = { s, ships: s.stats.ships || 0, placed: s.stats.placed || 0, perfect: s.stats.perfect || 0, earned: save.data.stats.earned || 0, curve: [] };
+}
+
+/** Tonight's takings so far (0 outside a night). */
+function nightTakings(s) {
+  const ns = app.nightStart;
+  return ns && ns.s === s ? Math.max(0, (save.data.stats.earned || 0) - ns.earned) : 0;
+}
+
+/**
+ * The ghost of the best night: its takings after each ship. Against it, tonight is ahead or behind
+ * ({ ship, diff }) — or null when there is no best night yet.
+ */
+function ghostPace(s) {
+  const curve = save.data.stats.bestCurve;
+  const ns = app.nightStart;
+  if (!curve || !curve.length || !ns || ns.s !== s) return null;
+  const k = nightShips(s);
+  if (k < 1) return null;
+  const ghost = curve[Math.min(k, curve.length) - 1];
+  return { ship: k, diff: nightTakings(s) - ghost, ghost };
+}
+
+/** Medals won, as a row of three counts (the night's and Rush Hour's together). */
+function medalCounts() {
+  const m = { gold: 0, silver: 0, bronze: 0, platinum: 0 };
+  const add = (o) => {
+    for (const k in o || {}) m[k] = (m[k] || 0) + o[k];
+  };
+  add(save.data.medals && save.data.medals.night);
+  add(save.data.rush && save.data.rush.medals);
+  return m;
+}
+
+/** The medal cabinet in one row (pause card, shift report, Rush Hour card). */
+function medalRow() {
+  const m = medalCounts();
+  const rb = (save.data.rush && save.data.rush.best) || 0;
+  const rm = rushMedal(rb);
+  const pip = (id, n) => `<i class="medal m-${id}${n ? '' : ' none'}">${n}</i>`;
+  return h('div.medalrow', { html: `${icon('trophy')}<b>MEDALS</b>${m.platinum ? pip('platinum', m.platinum) : ''}${pip('gold', m.gold)}${pip('silver', m.silver)}${pip('bronze', m.bronze)}<span class="rb">${rb ? 'Rush best ' + fmtNum(rb) + (rm ? ' · ' + rm.name : '') : 'Rush Hour: no run yet'}</span>` });
+}
+app.medalRow = medalRow;
+
+/** The job line's tag for a night: its number, and its theme on a special night. */
+function nightTag() {
+  const n = save.data.night || 1;
+  const mod = nightMod(n);
+  return mod ? `NIGHT ${n} · ${mod.name.replace(' NIGHT', '')} ×${mod.pay}` : `NIGHT ${n}`;
+}
+
+/** Pay on a special night (×1 on an ordinary night, in Rush Hour, in the daily shift). */
+function nightPay(s) {
+  if (!s || !s.endless || s.rushHour || s.attract) return 1;
+  const mod = nightMod(save.data.night || 1);
+  return mod ? mod.pay : 1;
+}
+
+/** The next special night after night `n` (for the 06:00 report): { night, mod }. */
+function nextSpecial(n) {
+  for (let k = n; k < n + 12; k++) {
+    const mod = nightMod(k);
+    if (mod) return { night: k, mod };
+  }
+  return null;
+}
+
+/** A special night starts: said once, big. */
+function announceNight(s) {
+  const mod = nightMod(save.data.night || 1);
+  if (!mod || !s || s.rushHour || app.session !== s) return;
+  app.juice.banner(mod.name, `Night ${save.data.night} · ${mod.line} · ×${mod.pay} pay`, 2800);
+  audio.play('sting_levelup', { vol: 0.6 });
+  analytics.track('night_mod', { mod: mod.id, night: save.data.night });
+}
+
+/** Dress a ship for tonight's theme (her place in the night decides a VIP). */
+function themed(def) {
+  const s = app.session;
+  if (!def || !s || !s.endless || s.rushHour || s.attract) return def;
+  const mod = nightMod(save.data.night || 1);
+  if (!mod) return def;
+  const k = nightShips(s) + (s.phase === 'play' ? 2 : 1);
+  return applyNight(def, mod, k);
 }
 
 /** 06:00: dawn comes up, the harbour horn, the shift report; one tap and the next night starts. */
@@ -955,9 +1060,21 @@ function endShift(s, e, cash) {
   const rep = { night: d.night || 1, ships: nightShips(s), placed: s.stats.placed - n0.placed, perfects: s.stats.perfect - n0.perfect, takings: Math.max(0, d.stats.earned - n0.earned) };
   d.night = rep.night + 1;
   d.stats.nights = (d.stats.nights || 0) + 1;
-  rep.record = rep.takings > (d.stats.bestNight || 0) && rep.takings > 0;
-  rep.best = Math.max(d.stats.bestNight || 0, rep.takings);
+  const prevBest = d.stats.bestNight || 0;
+  rep.record = rep.takings > prevBest && rep.takings > 0;
+  rep.best = Math.max(prevBest, rep.takings);
   d.stats.bestNight = rep.best;
+  // the ghost: the record night's takings ship by ship, to race on the nights after
+  if (rep.record && n0.curve && n0.curve.length) d.stats.bestCurve = n0.curve.slice(0, SHIFT_SHIPS);
+  // a medal against the best night before this one
+  rep.medal = nightMedal(rep.takings, prevBest);
+  if (rep.medal) {
+    d.medals = d.medals || { night: {} };
+    d.medals.night = d.medals.night || {};
+    d.medals.night[rep.medal.id] = (d.medals.night[rep.medal.id] || 0) + 1;
+    analytics.track('night_medal', { medal: rep.medal.id, night: rep.night });
+  }
+  rep.special = nextSpecial(d.night);
   save.checkpoint();
   // the next night's ship waits at sea while the report is up (a few seconds at most: never a wall)
   s.swapHold = 14;
@@ -1006,6 +1123,7 @@ function nextNight(s) {
   startNight(s);
   // (the job line for the night's first ship comes when she docks)
   app._nightJob = true;
+  app.after(0.6, () => announceNight(s), s);
 }
 
 /** Progress on the weekly series; a task done pays, all seven bring the rare livery. */
@@ -1100,6 +1218,8 @@ function showShiftReport(s, e, cash, rep) {
     h('div.t1', { html: icon('moon') + `<span>06:00 · NIGHT ${rep.night} DONE</span>` }),
     h('div.sub', 'Pier Seven · the day crew takes over'),
     h('div.srows', { html: R('Ships worked', rep.ships) + R('Boxes placed', rep.placed) + R('Perfects', rep.perfects) + R('Takings', '$' + fmtNum(rep.takings)) + R(rep.record ? 'New best night' : 'Best night', '$' + fmtNum(rep.best || 0)) }),
+    rep.medal ? h('div.nightmedal.m-' + rep.medal.id, { html: `<i class="medal m-${rep.medal.id}">★</i><b>${rep.medal.name}</b><span>${rep.medal.text}</span>` }) : null,
+    rep.special ? h('div.specialline', { html: icon(rep.special.mod.icon) + `<span>${rep.special.night === rep.night + 1 ? 'NEXT NIGHT' : 'NIGHT ' + rep.special.night}: <b>${rep.special.mod.name}</b> · ×${rep.special.mod.pay} pay</span>` }) : null,
     h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') }),
     h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
     dailyRow(),
@@ -1120,6 +1240,18 @@ function showShiftReport(s, e, cash, rep) {
           })
         : null,
       h('button.btn.teal.big.onemore', { onclick: () => oneMore(), html: icon('next') + `<span>One more ship · +$${fmtNum(extra)}</span>` }),
+      app.rushUnlocked()
+        ? h('button.btn.big.rushbtn', {
+            title: 'Rush Hour · 3 minutes',
+            onclick: () => {
+              if (done) return;
+              done = true;
+              card.remove();
+              app.startRush();
+            },
+            html: icon('clock') + '<span>Rush</span>',
+          })
+        : null,
       h('button.btn.primary.big', { onclick: () => close(), html: icon('next') + `<span>Night ${rep.night + 1}</span>` })
     )
   );
@@ -1325,7 +1457,18 @@ function checkNightRecord(s) {
   }
 }
 
+/** Rush Hour's goal line: the score against the next medal, and the best run. */
+function rushGoals(s) {
+  const score = Math.max(0, Math.round(s.score));
+  const next = RUSH.medals.find((m) => score < m.at);
+  const best = (save.data.rush && save.data.rush.best) || 0;
+  const a = next ? { lbl: 'Rush', text: `${next.name} at ${fmtNum(next.at)} · ${fmtNum(score)}`, k: score / next.at } : { lbl: 'Rush', text: `PLATINUM · ${fmtNum(score)}`, k: 1 };
+  const b = best ? { lbl: 'Best', text: score > best ? `New best · ${fmtNum(score)}` : `Best run ${fmtNum(best)}`, k: Math.min(1, score / best) } : { lbl: 'Best', text: 'First run: set the mark', k: 0 };
+  app.hud.setGoals([a, b]);
+}
+
 function updateGoals(s) {
+  if (s.rushHour && !s.attract) return rushGoals(s);
   if (!s.endless || s.attract) return;
   checkNightRecord(s);
   s.goalIdx = s.goalIdx || 0;
@@ -1457,7 +1600,7 @@ function bindSession(s) {
     buzz([30, 30]);
   });
   s.on('misplaced', (e) => {
-    if (s.endless && e.pts > 0) earn(Math.round(e.pts * 0.25 * (s.mods.payMul || 1)), e.pos);
+    if (s.endless && e.pts > 0) earn(Math.round(e.pts * 0.25 * (s.mods.payMul || 1) * nightPay(s)), e.pos);
     app.coach.fix = { cargo: e.cargo, t: 60 * 20 };
     if (s.guides) s.guides.alert = 3;
     buzz([40, 40, 40]);
@@ -1481,14 +1624,21 @@ function bindSession(s) {
       if (e.vip.won) j.banner('VIP SHIP LOADED', 'Triple bonus', 2600);
       document.body.classList.remove('vipship');
     }
-    const cash = Math.round(e.bonus * 0.3);
+    const cash = Math.round(e.bonus * 0.3 * (s.rushHour ? 1 : (s.mods.payMul || 1) * nightPay(s)));
     app.needLater(); // (the first ship is done: menus, flavour and music can come in now)
     if (e.complete) sdk.happytime();
     if (cash) earn(cash, s.ship.group.position);
+    // the night's takings after this ship (the ghost of a record night is made of these)
+    if (app.nightStart && app.nightStart.s === s && app.nightStart.curve) app.nightStart.curve.push(nightTakings(s));
     // every ship is a checkpoint: the pay and the save land together
     save.data.stats.ships = (save.data.stats.ships || 0) + 1;
     save.checkpoint();
-    if (s.endless && app._oneMore && app._oneMore.s === s && !app._oneMore.done) finishOneMore(s, e, cash);
+    if (s.rushHour) {
+      if (e.complete) {
+        j.toast({ text: `SHIP FULL · +${RUSH.bonus}s on the clock`, kind: 'good', key: 'rushship', dur: 2200 });
+        audio.play('sting_levelup', { vol: 0.6 });
+      }
+    } else if (s.endless && app._oneMore && app._oneMore.s === s && !app._oneMore.done) finishOneMore(s, e, cash);
     else if (s.endless && nightShips(s) >= SHIFT_SHIPS) endShift(s, e, cash);
     else showShipCard(s, e, cash);
     // the weekly series: full ships, and the big ones
@@ -1503,7 +1653,7 @@ function bindSession(s) {
     if (e.complete && e.streak >= 2) app.after(1.4, () => j.toast({ text: `STREAK ${e.streak} · x${e.streakMul.toFixed(2)}`, kind: 'good', key: 'streak' + e.streak, dur: 3000 }), s);
     analytics.track('round_complete', { ship: e.n, complete: e.complete ? 1 : 0, placed: e.placed, quota: e.quota, time_left: Math.round(e.timeLeft || 0), streak: e.streak || 0 });
     // every fifth ship: a milestone worth celebrating
-    if (s.endless && e.n % 5 === 0) {
+    if (s.endless && !s.rushHour && e.n % 5 === 0) {
       const prize = 100 + 150 * (e.n / 5);
       app.after(2.6, () => {
         j.banner(`${e.n} SHIPS TONIGHT`, `Milestone bonus +$${prize}`, 2600);
@@ -1616,10 +1766,11 @@ function bindSession(s) {
   s.on('shipDocked', (e) => {
     if (app._nightJob) {
       app._nightJob = false;
-      showJobLine(s, s.level, `NIGHT ${save.data.night || 1}`);
+      showJobLine(s, s.level, nightTag());
     }
     const goalTxt = e.def.goal && e.def.goal.kind !== 'load' ? ` · Goal: ${e.def.goal.text}` : '';
-    if (e.def.storm) j.banner('STORM SHIP', `Load all ${e.def.manifest.filter((m) => !m.black).length} in ${Math.round(s.timeTotal)}s · ${STORM_LOSSES} lost and she sails · double pay`, 3200);
+    if (s.rushHour) j.toast({ text: `SHIP ${e.n} · ${e.def.manifest.length} boxes · ${Math.ceil(s.time)}s left`, kind: 'info', key: 'rushdock', dur: 1800 });
+    else if (e.def.storm) j.banner('STORM SHIP', `Load all ${e.def.manifest.filter((m) => !m.black).length} in ${Math.round(s.timeTotal)}s · ${STORM_LOSSES} lost and she sails · double pay`, 3200);
     else if (e.def.vip) j.banner('VIP SHIP', `${e.def.ship.name} · triple bonus if she leaves full`, 3000);
     else j.banner(e.def.ship.name, `Ship ${e.n} · ${e.def.manifest.filter((m) => !m.black).length} boxes · ${Math.round(s.timeTotal)}s${goalTxt}`, 2600);
     document.body.classList.toggle('vipship', !!e.def.vip);
@@ -1708,7 +1859,7 @@ function bindSession(s) {
     // the main shift pays per box, straight into the wallet
     if (s.endless && e.pts > 0) {
       e.cargo.mesh.getWorldPosition(_tmp);
-      earn(Math.round(e.pts * 0.25 * (s.mods.payMul || 1)) + (rookie ? 50 : 0), _tmp.clone(), rookie ? 3 : 1);
+      earn(Math.round(e.pts * 0.25 * (s.mods.payMul || 1) * nightPay(s)) + (rookie ? 50 : 0), _tmp.clone(), rookie ? 3 : 1);
     }
     app.coach.onPlaced();
     const beat = SHIFT_BEATS[s.level.id];
@@ -1788,8 +1939,52 @@ function bindSession(s) {
   });
 }
 
+/** Rush Hour is over: the score, the medal, the best run; Again or back to the night. */
+async function finishRush(s, res) {
+  app.needLater();
+  app.mode = 'results';
+  sdk.gameplayStop();
+  input.clear();
+  const d = save.data;
+  const R = (d.rush = d.rush || { best: 0, runs: 0, medals: {} });
+  R.medals = R.medals || {};
+  const prev = R.best || 0;
+  const score = Math.max(0, Math.round(res.score));
+  const medal = rushMedal(score);
+  const newBest = score > prev;
+  R.runs = (R.runs || 0) + 1;
+  if (newBest) R.best = score;
+  if (medal) R.medals[medal.id] = (R.medals[medal.id] || 0) + 1;
+  d.stats.placed += res.stats.placed;
+  d.stats.lost += res.stats.lost;
+  d.stats.perfects += res.stats.perfect;
+  d.stats.bestCombo = Math.max(d.stats.bestCombo || 0, res.bestCombo);
+  save.checkpoint();
+  analytics.track('rush_end', { score, medal: medal ? medal.id : '', best: newBest ? 1 : 0, ships: res.ships, why: res.reason });
+  showHud(false);
+  setCab(false, true);
+  app.timers.length = 0;
+  setPower(true);
+  app.juice.banner(res.reason === 'rush' ? 'TIME!' : 'RUSH HOUR OVER', `${fmtNum(score)} points${medal ? ' · ' + medal.name : ''}`, 2000);
+  audio.play('horn_ship', { vol: 0.7 });
+  if (medal) audio.play(medal.id === 'gold' || medal.id === 'platinum' ? 'sting_win3' : 'sting_win', { delay: 0.4 });
+  app.cams.setMode('menu', 2.6);
+  await wait(1900);
+  if (app.session !== s || app.mode !== 'results') return;
+  if (sdk.available) {
+    await sdk.midgame(adHooks());
+    if (app.session !== s || app.mode !== 'results') return;
+  }
+  audio.play('ui_open');
+  app.radio.clear();
+  const next = RUSH.medals.find((m) => score < m.at) || null;
+  app.screens.rushResult({ score, medal, best: R.best, prev, newBest, next, ships: res.ships, placed: res.stats.placed, perfect: res.stats.perfect, combo: res.bestCombo });
+  if (newBest || medal) sdk.happytime();
+}
+
 async function onFinish(s, res) {
   if (app.session !== s) return;
+  if (s.rushHour) return finishRush(s, res);
   app.needLater();
   app.mode = 'results';
   sdk.gameplayStop();
@@ -2477,7 +2672,7 @@ function promised(def) {
 /** Ship liveries open up as the port's reputation grows (lifetime ships worked); a VIP ship wears gold. */
 function livery(def) {
   if (!def || !def.ship) return def;
-  def = promised(def);
+  def = themed(promised(def));
   const ships = save.data.stats.ships || 0;
   const L = liveryFor(ships, def.n || 0, def.vip, save.data.unlocks || {});
   if (L != null) def.ship = { ...def.ship, style: L };

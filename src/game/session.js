@@ -6,7 +6,7 @@ const _va = new THREE.Vector3();
 const _iq = new THREE.Quaternion();
 const _it = new THREE.Vector3();
 import { DIM, TUNE, SCORE, ZONES } from '../config.js';
-import { goalProgress, GOALS as SHIP_GOALS, CASH as VCASH } from './variety.js';
+import { goalProgress, GOALS as SHIP_GOALS, CASH as VCASH, RUSH } from './variety.js';
 import { Phys, STEP, GROUPS } from './physics.js';
 import { Rig, MASS_UNIT } from './rig.js';
 import { Guides, zoneColor } from './guides.js';
@@ -57,6 +57,8 @@ export class Session extends Emitter {
     this.ctx = ctx;
     this.level = level;
     this.endless = !!level.endless;
+    // Rush Hour: one clock for the whole run (three minutes, +RUSH.bonus s for every full ship)
+    this.rushHour = !!level.rushHour;
     this.mods = upgradeMods(ctx.save.data.upgrades, ctx.save.data.rigSetup, ctx.save.data.unlocks, ctx.save.data.settings.berth);
     this.lockTol = TUNE.lockTol * this.mods.tolMul;
     this.phase = 'pre'; // pre | play | swap | over
@@ -213,7 +215,7 @@ export class Session extends Emitter {
   start() {
     this.phase = 'play';
     this._newTally();
-    if (this.endless) this.time = this.timeTotal = this.level.roundTime * this.mods.timeMul;
+    if (this.endless) this.time = this.timeTotal = this.rushHour ? RUSH.time : this.level.roundTime * this.mods.timeMul;
     this.emit('start');
   }
 
@@ -526,12 +528,17 @@ export class Session extends Emitter {
     if (this.phase === 'play') {
       this.elapsed += dt;
       if ((!this.endless || this.time > 0) && !this.timeFrozen) this.time -= dt;
-      if (this.endless && !this.attract) this._updateVariety(dt);
+      if (this.endless && !this.attract && !this.rushHour) this._updateVariety(dt);
       this._handleActions();
       this._autoActions(dt);
       this._updateTrucks(dt);
       this._checkEnd(dt);
     } else {
+      // (Rush Hour's clock keeps running while the next ship comes in)
+      if (this.rushHour && this.phase === 'swap') {
+        this.time -= dt;
+        if (this.time <= 0) this._finish(true, 'rush');
+      }
       this._updateTrucks(dt);
     }
     if (this.phase === 'swap') {
@@ -752,14 +759,16 @@ export class Session extends Emitter {
     this.phys.world.timestep = h;
     const rig = this.rig;
     const w = this.ctx.weather.wind;
-    this.env.wind.x = w.x * this.windScale;
-    this.env.wind.z = w.z * this.windScale;
+    // (Storm Gear: the wind and the gusts push the load less)
+    const wm = this.mods.windMul == null ? 1 : this.mods.windMul;
+    this.env.wind.x = w.x * this.windScale * wm;
+    this.env.wind.z = w.z * this.windScale * wm;
     // a scripted gust (the opening's second box): a short, hard push on the load
     const sg = this._sgust;
     if (sg && sg.push > 0) {
       sg.push -= h;
-      this.env.wind.x += sg.x;
-      this.env.wind.z += sg.z;
+      this.env.wind.x += sg.x * wm;
+      this.env.wind.z += sg.z * wm;
     }
     // height of the load above whatever is under it, measured every step (the hoist's creep speed
     // depends on it, so it must not wait for the next rendered frame)
@@ -1416,6 +1425,12 @@ export class Session extends Emitter {
     if (c.typeDef.value && grade !== 'sloppy') {
       let v = c.typeDef.value;
       if (c.type === 'reefer') v = Math.round(v * (0.25 + 0.75 * c.temp));
+      // bullion pays in full only for a PERFECT landing (GREAT: most of it; anything else: a sliver)
+      if (c.type === 'bullion') {
+        v = Math.round(v * bullionK(grade));
+        parts.push(grade === 'perfect' ? 'BULLION' : grade === 'great' ? 'BULLION 60%' : 'BULLION 15%');
+        this.stats.bullion = (this.stats.bullion || 0) + (grade === 'perfect' ? 1 : 0);
+      }
       pts += v;
     }
     // the night's tags, paid in cash by the game (main): a rush order beaten, the lucky box, a tight slot
@@ -2048,7 +2063,7 @@ export class Session extends Emitter {
       if (this.time <= 30 && !this._warn30 && this.timeTotal > 60) {
         this._warn30 = true;
         audio.play('ui_warn');
-        this.emit('toast', { text: '30 s to departure!', kind: 'warn' });
+        this.emit('toast', { text: this.rushHour ? '30 s left on the clock!' : '30 s to departure!', kind: 'warn' });
       }
       if (this.time > 32) this._warn30 = false;
     }
@@ -2069,7 +2084,8 @@ export class Session extends Emitter {
     }
     if (this.time <= 0 && this.phase === 'play') {
       // a ship never waits: when its clock runs out it sails with whatever is aboard
-      if (this.endless) this._beginSwap({ timeout: true });
+      if (this.rushHour) this._finish(true, 'rush');
+      else if (this.endless) this._beginSwap({ timeout: true });
       else this._finish(this.delivered >= Math.ceil(this.quota * 0.6), 'time');
     }
   }
@@ -2110,7 +2126,15 @@ export class Session extends Emitter {
     if (complete) this.fullShips = (this.fullShips || 0) + 1;
     const streakMul = 1 + 0.25 * Math.min(4, Math.max(0, this.fullStreak - 1));
     // a full ship pays a bonus, more the sooner it is done; a ship that sails short just sails
-    let bonus = complete ? Math.round((150 + this.shipIndex * 25 + Math.max(0, this.time) * 3) * this.multFor(this.combo) * streakMul) : 0;
+    let bonus = complete ? Math.round((150 + this.shipIndex * 25 + (this.rushHour ? 0 : Math.max(0, this.time) * 3)) * this.multFor(this.combo) * streakMul) : 0;
+    // Rush Hour: a full ship buys time, and the next one comes in at once
+    if (this.rushHour) {
+      this.swapRate = 3.2;
+      if (complete) {
+        this.time += RUSH.bonus;
+        this.timeTotal = Math.max(this.timeTotal, this.time);
+      }
+    }
     // the storm ship: double and a jackpot when she is full; lost otherwise
     const storm = this.level.storm ? { won: complete, lost: !complete, why: o.stormLost || (complete ? '' : 'time'), jackpot: complete ? STORM_JACKPOT : 0 } : null;
     if (storm && complete) bonus = bonus * 2 + STORM_JACKPOT;
@@ -2239,7 +2263,7 @@ export class Session extends Emitter {
       if (k >= 1) {
         this.ship.offsetZ = 0;
         this.ship.offsetX = 0;
-        this.time = this.timeTotal = this.level.roundTime * this.mods.timeMul;
+        if (!this.rushHour) this.time = this.timeTotal = this.level.roundTime * this.mods.timeMul;
         this.phase = 'play';
         this._dockedAt = this.elapsed;
         this._newTally();
@@ -2593,4 +2617,10 @@ export class Session extends Emitter {
     this.cargos.length = 0;
     this.trucks.length = 0;
   }
+}
+
+
+/** The share of a bullion box's value a landing earns. */
+export function bullionK(grade) {
+  return grade === 'perfect' ? 1 : grade === 'great' ? 0.6 : 0.15;
 }

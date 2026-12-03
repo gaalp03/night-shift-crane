@@ -1,6 +1,6 @@
 {
   "name": "night-shift-crane",
-  "version": "2.17.0",
+  "version": "2.18.0",
   "private": true,
   "description": "Night Shift Crane: Pier Seven - harbor crane stacking physics game",
   "type": "module",

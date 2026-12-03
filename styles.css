@@ -5507,3 +5507,179 @@ body.gamepad #shipcard .acts .onemore::after {
 .weeklyrow .wt {
   font-size: max(1em, 11px);
 }
+
+/* ---- 2.18: medals, the ghost of the best night, special nights, Rush Hour */
+.medal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  padding: 0 0.3em;
+  border-radius: 1em;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 0.85em;
+  color: #1a1408;
+  background: #c98a4a;
+  box-shadow: inset 0 -0.15em 0 rgba(0, 0, 0, 0.25);
+}
+.medal.m-gold {
+  background: linear-gradient(180deg, #ffe58a, #e3a91c);
+}
+.medal.m-silver {
+  background: linear-gradient(180deg, #f2f4f6, #9aa6b0);
+}
+.medal.m-bronze {
+  background: linear-gradient(180deg, #f0b88a, #a8642e);
+}
+.medal.m-platinum {
+  background: linear-gradient(180deg, #e9fbff, #7fc8d8);
+}
+.medal.none {
+  opacity: 0.35;
+}
+.medalrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin-top: 0.6em;
+  font-size: 0.86em;
+  letter-spacing: 0.06em;
+}
+.medalrow svg.ico {
+  width: 1.1em;
+  height: 1.1em;
+  fill: #ffd070;
+}
+.medalrow .rb {
+  color: var(--dim);
+  font-weight: 700;
+  margin-left: auto;
+}
+.shiftcard .nightmedal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  margin: 0.45em 0 0.1em;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+.shiftcard .nightmedal span {
+  color: var(--dim);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 0.88em;
+}
+.shiftcard .nightmedal.m-gold b {
+  color: #ffd25e;
+}
+.shiftcard .specialline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  margin-top: 0.45em;
+  font-size: 0.88em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ffd070;
+}
+.shiftcard .specialline svg.ico {
+  width: 1.05em;
+  height: 1.05em;
+  fill: #ffd070;
+}
+.shipcard .pacerow {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  margin-top: 0.4em;
+  font-size: 0.82em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.shipcard .pacerow svg.ico {
+  width: 1em;
+  height: 1em;
+  fill: #ffd070;
+}
+.shipcard .pacerow b {
+  margin-left: auto;
+}
+.shipcard .pacerow.ahead b {
+  color: #7ee08a;
+}
+.shipcard .pacerow.behind b {
+  color: var(--amber);
+}
+.btn.rushbtn svg.ico {
+  fill: #ff8a5c;
+}
+.rushcard {
+  max-width: 30em;
+}
+.rushcard .rushscore {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.6em;
+  flex-wrap: wrap;
+}
+.rushcard .rushscore b {
+  font-size: 2.6em;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+.rushcard .medalname {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+}
+.rushcard .medalname.m-gold,
+.rushcard .medalname.m-platinum {
+  color: #ffd25e;
+}
+.rushcard .rushnext {
+  text-align: center;
+  color: var(--dim);
+  font-weight: 700;
+  margin: 0.2em 0 0.6em;
+}
+.rushcard .rmedals {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4em;
+  margin-bottom: 0.6em;
+}
+.rushcard .rmedal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15em;
+  padding: 0.35em 0.2em;
+  border-radius: 0.5em;
+  background: rgba(255, 255, 255, 0.04);
+  opacity: 0.45;
+  font-size: 0.82em;
+}
+.rushcard .rmedal.got {
+  opacity: 1;
+  background: rgba(255, 210, 94, 0.1);
+}
+.rushcard .rmedal span {
+  color: var(--dim);
+}
+.rushcard .report-actions {
+  display: flex;
+  gap: 0.5em;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0 1em 1em;
+}

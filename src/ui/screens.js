@@ -14,6 +14,7 @@ import { save } from '../core/save.js';
 import { gfx } from '../core/gfx.js';
 import { BLACK_BOXES, BLACK_ORDER, EPILOGUES, epilogue, tally, episodeFor } from '../game/story.js';
 import { todayKey } from '../game/levels.js';
+import { RUSH } from '../game/variety.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -143,6 +144,7 @@ export class Screens {
         h(
           'div.menu-row',
           h('button.btn', { onclick: () => app.openWorkshop('title'), html: icon('wrench') + '<span>Workshop</span>' }),
+          app.rushUnlocked && app.rushUnlocked() ? h('button.btn.rushbtn', { onclick: () => app.startRush(), html: icon('clock') + '<span>Rush Hour</span>' }) : null,
           h('button.btn.icon', { title: 'Logbook', onclick: () => app.openLogbook(), html: icon('trophy') }),
           h('button.btn.icon', { title: 'Settings', onclick: () => this.settings('title'), html: icon('gear') }),
           h('button.btn.icon', { title: 'Credits', onclick: () => this.credits(), html: icon('info') })
@@ -794,7 +796,7 @@ export class Screens {
     const tips = 'Amber-sealed boxes: lift, hold steady and read the scale. A match goes on the ship, a mismatch on the blue customs truck in lane 2.';
     const card = h(
       'div.card',
-      h('div.card-head', h('h2', 'Break time'), h('span.tag', app.session && app.session.endless ? 'Overtime' : app.level && app.level.daily ? 'Tonight’s shift' : app.level ? `Shift ${app.level.n}` : '')),
+      h('div.card-head', h('h2', 'Break time'), h('span.tag', app.session && app.session.rushHour ? 'Rush Hour' : app.session && app.session.endless ? 'Overtime' : app.level && app.level.daily ? 'Tonight’s shift' : app.level ? `Shift ${app.level.n}` : '')),
       h(
         'div.card-body',
         h(
@@ -803,6 +805,10 @@ export class Screens {
           h('button.btn.primary', { 'data-sound': 'ui_confirm', onclick: () => app.resume(), html: icon('play') + '<span class="grow">Back to work</span>' }),
           app.session && app.session.endless ? null : h('button.btn', { onclick: () => app.retry(), html: icon('retry') + '<span class="grow">Restart shift</span>' }),
           app.dailyUnlocked() && !(app.level && app.level.daily) ? h('button.btn.night', { onclick: () => app.startDaily(), html: icon('moon') + `<span class="grow">Daily challenge</span><span class="badge">${app.dailyRecord().scored ? 'PRACTICE' : 'NEW'}</span>` }) : null,
+          app.rushUnlocked && app.rushUnlocked() && !(app.level && app.level.rushHour)
+            ? h('button.btn.rushbtn', { onclick: () => app.startRush(), html: icon('clock') + `<span class="grow">Rush Hour · 3 min</span><span class="badge">${save.data.rush && save.data.rush.best ? 'BEST ' + fmtNum(save.data.rush.best) : 'NEW'}</span>` })
+            : null,
+          app.level && app.level.rushHour ? h('button.btn.teal', { onclick: () => app.startEndless(), html: icon('moon') + '<span class="grow">Back to the night</span>' }) : null,
           touch
             ? h('button.btn.switchctl', {
                 onclick: (ev) => {
@@ -824,6 +830,7 @@ export class Screens {
         app.level && app.level.order ? h('div.section-label', 'Foreman’s order') : null,
         app.level && app.level.order ? h('div', { style: { fontWeight: 700 } }, app.level.order.text) : null,
         app.weeklyRow ? app.weeklyRow() : null,
+        app.medalRow ? app.medalRow() : null,
         this._tomorrow(4)
       )
     );
@@ -835,6 +842,34 @@ export class Screens {
     const lines = this.app.tomorrow ? this.app.tomorrow().slice(0, max) : [];
     if (!lines.length) return null;
     return h('div.tomorrow', h('b', 'Tomorrow night'), h('ul', ...lines.map((t) => h('li', t))));
+  }
+
+  // ====================================================================== Rush Hour
+
+  /** The end of a Rush Hour run: the score, the medal (and the next one), the best run; Again / back to the night. */
+  rushResult(r) {
+    const app = this.app;
+    const ladder = RUSH.medals.map((m) => h('div.rmedal.m-' + m.id + (r.score >= m.at ? '.got' : ''), { html: `<i class="medal m-${m.id}">★</i><b>${m.name}</b><span>${fmtNum(m.at)}</span>` }));
+    const row = (k, v) => h('div.rrow.in', h('span.k', k), h('span.dots'), h('span.v', v));
+    const card = h(
+      'div.card.rushcard',
+      h('div.card-head', h('h2', 'Rush Hour'), h('span.tag', r.newBest ? 'NEW BEST' : r.prev ? 'Best ' + fmtNum(r.best) : 'First run')),
+      h(
+        'div.card-body',
+        h('div.rushscore', { html: `<b>${fmtNum(r.score)}</b>${r.medal ? `<span class="medalname m-${r.medal.id}"><i class="medal m-${r.medal.id}">★</i>${r.medal.name}</span>` : '<span class="medalname">NO MEDAL</span>'}` }),
+        r.next ? h('div.rushnext', `${r.next.name} at ${fmtNum(r.next.at)} · ${fmtNum(r.next.at - r.score)} to go`) : h('div.rushnext', 'Top medal. The harbour talks about this one.'),
+        h('div.rmedals', ...ladder),
+        h('div.rows', row('Ships', String(r.ships)), row('Boxes', String(r.placed)), row('Perfects', String(r.perfect)), row('Best combo', 'x' + r.combo)),
+        app.medalRow ? app.medalRow() : null
+      ),
+      h(
+        'div.report-actions',
+        h('button.btn.primary', { 'data-sound': 'ui_confirm', onclick: () => app.startRush(), html: icon('retry') + 'Again' }),
+        h('button.btn.teal', { onclick: () => app.startEndless(), html: icon('moon') + 'Back to the night' }),
+        h('button.btn.ghost.icon', { 'data-sound': 'ui_back', onclick: () => app.quitToBoard(), html: icon('home') })
+      )
+    );
+    return this._mount('rush', h('div.screen.dim', card));
   }
 
   // ====================================================================== results

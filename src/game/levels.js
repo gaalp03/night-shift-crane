@@ -692,6 +692,22 @@ export const UPGRADES = [
     stat: (l) => `+${l * 12}% hoist speed`,
   },
   {
+    id: 'contract',
+    name: 'Pay Contract',
+    icon: 'coin',
+    desc: 'Every box and every ship pays more.',
+    costs: [400, 900, 1800, 3200],
+    stat: (l) => `+${l * 8}% pay`,
+  },
+  {
+    id: 'stormgear',
+    name: 'Storm Gear',
+    icon: 'wind',
+    desc: 'Wind and gusts push the load less.',
+    costs: [350, 800, 1500],
+    stat: (l) => `-${l * 20}% wind push`,
+  },
+  {
     id: 'clock',
     name: 'Overtime Clause',
     icon: 'clock',
@@ -736,6 +752,8 @@ function baseMods(levels) {
     autoLock: magnet >= 2,
     spreader: l('spreader'),
     timeMul: 1 + 0.1 * l('clock'),
+    payMul: 1 + 0.08 * l('contract'),
+    windMul: 1 - 0.2 * l('stormgear'),
     lossMul: 1,
     extraStrike: 0,
   };

@@ -172,6 +172,28 @@ function small(g, text, x, y, size, col, align = 'left') {
   g.fillText(text, x, y);
 }
 
+/** A band of gold leaf (the bullion box). */
+function goldBand(g, x, y, w, h) {
+  const gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, '#fff0a8');
+  gr.addColorStop(0.45, '#e8b628');
+  gr.addColorStop(1, '#8a6410');
+  g.fillStyle = gr;
+  g.fillRect(x, y, w, h);
+}
+
+/** A gold plate with a dark rim (the bullion box's name plate). */
+function goldPlate(g, x, y, w, h) {
+  g.fillStyle = '#5a400a';
+  g.fillRect(x - 4, y - 4, w + 8, h + 8);
+  const gr = g.createLinearGradient(x, y, x + w, y + h);
+  gr.addColorStop(0, '#fff3b0');
+  gr.addColorStop(0.5, '#f0c23a');
+  gr.addColorStop(1, '#b8861a');
+  g.fillStyle = gr;
+  g.fillRect(x, y, w, h);
+}
+
 function hazardBand(g, x, y, w, h) {
   g.save();
   g.beginPath();
@@ -471,6 +493,13 @@ function buildAtlas(zoneId, type, brandIdx, seed, sealed) {
     } else if (isReefer) {
       snowflake(g, x + 350, y + h * 0.36, 46, zoneCss);
       small(g, 'KEEP COLD', x + 350, y + h * 0.36 + 40, 18, zoneCss, 'center');
+    } else if (type === 'bullion') {
+      // a gold strongbox: gold bands top and bottom, a gold plate with the word on it
+      goldBand(g, x, y + 8, w, 16);
+      goldBand(g, x, y + h - 28, w, 18);
+      goldPlate(g, x + 260, y + 36, 170, h - 96);
+      stencil(g, 'BULLION', x + 345, y + h * 0.42, 34, '#3a2a08', 'center');
+      small(g, 'SECURE LOAD', x + 345, y + h * 0.42 + 34, 16, '#3a2a08', 'center');
     }
     weather(g, x, y, w, h, rng, type === 'heavy' ? 1.6 : 1);
     if (sealed) {
@@ -509,6 +538,12 @@ function buildAtlas(zoneId, type, brandIdx, seed, sealed) {
     if (type === 'hazmat') diamond(g, x + 120, y + h / 2, 50, '#e8731e', 'flame');
     if (type === 'fragile') glassIcon(g, x + 110, y + h / 2, 70, '#f1ecdd');
     if (isReefer) snowflake(g, x + 110, y + h / 2, 56, zoneCss);
+    if (type === 'bullion') {
+      goldBand(g, x, y + 10, w, 14);
+      goldBand(g, x, y + h - 24, w, 14);
+      goldPlate(g, x + 60, y + h / 2 - 34, 110, 68);
+      small(g, 'GOLD', x + 115, y + h / 2 + 2, 26, '#3a2a08', 'center');
+    }
     if (sealed) {
       sealBand(g, x + 236, y, 26, h, true);
       sealPlate(g, x + 249, y + h * 0.5, 44);

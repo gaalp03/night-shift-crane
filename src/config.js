@@ -74,6 +74,7 @@ export const CARGO_TYPES = {
   hazmat: { id: 'hazmat', label: 'Hazmat', mass: 1.2, value: 150 },
   long: { id: 'long', label: '40 ft', mass: 1.75, value: 130 }, // spans two bays: needs two level columns side by side
   black: { id: 'black', label: 'No papers', mass: 1.45, value: 0 }, // the boxes nobody ordered
+  bullion: { id: 'bullion', label: 'Bullion', mass: 1.9, value: 320 }, // pays in full only for a PERFECT (or GREAT) landing
 };
 
 export const UI = {
@@ -125,4 +126,4 @@ export const SCORE = {
   handover: 260, // unlisted box handed to customs
 };
 
-export const GAME_VERSION = '2.17.0';
+export const GAME_VERSION = '2.18.0';
