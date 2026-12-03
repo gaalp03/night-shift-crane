@@ -93,7 +93,8 @@ export class Hud {
 
     // --- bottom centre: status line + key hints
     e.statusTxt = h('span', '');
-    e.statusKey = h('span.kbd', 'SPACE');
+    // (the key that grabs / drops: SPACE on a keyboard, A on a gamepad — CSS shows the one in use)
+    e.statusKey = h('span.actkey', { html: '<span class="kbd kb">SPACE</span><span class="gpad gp">A</span>' });
     e.alt = h('span.alt', '');
     e.carry = h('span.carrychip');
     e.status = h('div.status.plate', h('i.lamp'), e.carry, e.statusTxt, e.statusKey, e.alt);
@@ -330,6 +331,6 @@ export class Hud {
   }
 
   setCameraMode(mode) {
-    if (this.el.camBtn) this.el.camBtn.classList.toggle('primary', mode === 'cab');
+    if (this.el.camBtn) this.el.camBtn.classList.toggle('primary', mode === 'cab' || mode === 'seat');
   }
 }

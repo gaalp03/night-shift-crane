@@ -253,3 +253,46 @@ test('seabirds: a real body, head and two-part wings that beat and fold; smooth 
   assert.ok(r.perched && r.perched.onPerch && r.perched.folded, 'a bird lands and perches, wings folded: ' + JSON.stringify(r.perched));
   assert.deepEqual(page.errors, []);
 });
+
+test('camera cycle: C goes chase → glass floor (unchanged) → the cab seat → chase; the seat sits in the cab, looking down past the hook', { skip, timeout: 300000 }, async () => {
+  await freshRun(page, 5);
+  const r = await page.evaluate(() => {
+    const N = window.__nsc;
+    const A = N.app;
+    const s = A.session;
+    A.warming = true;
+    N.sim(1);
+    const press = () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }));
+      N.sim(1 / 60);
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' }));
+      N.sim(1.2);
+    };
+    const out = { start: A.cams.mode, cycle: [] };
+    for (let i = 0; i < 3; i++) {
+      press();
+      const cam = A.camera || A.cams.camera;
+      const p = cam.position;
+      const dir = new N.THREE.Vector3();
+      cam.getWorldDirection(dir);
+      out.cycle.push({
+        mode: A.cams.mode,
+        seatOverlay: !!document.querySelector('#seat-overlay:not(.hidden)'),
+        cabOverlay: !document.getElementById('cab-overlay').classList.contains('hidden'),
+        dz: +(p.z - s.rig.z).toFixed(2),
+        dy: +(p.y - s.rig.trolleyPos.y).toFixed(2),
+        down: dir.y,
+      });
+    }
+    return out;
+  });
+  assert.equal(r.start, 'chase');
+  assert.deepEqual(r.cycle.map((c) => c.mode), ['cab', 'seat', 'chase']);
+  const [cab, seat, chase] = r.cycle;
+  assert.ok(cab.cabOverlay && !cab.seatOverlay, 'the glass floor as before');
+  assert.ok(seat.seatOverlay && !seat.cabOverlay, 'the seat has its own window frame');
+  assert.ok(seat.dz < -3.5 && seat.dz > -4.6 && seat.dy < -2.5 && seat.dy > -4, 'in the cab, hung on the far side of the trolley: ' + JSON.stringify(seat));
+  assert.ok(seat.down < -0.6, 'looking down at the hook');
+  assert.ok(!chase.seatOverlay && !chase.cabOverlay, 'back to the default view');
+  assert.deepEqual(page.errors, []);
+});

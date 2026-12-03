@@ -4642,7 +4642,7 @@ body.stormship #ui::after {
   color: #ffe2b0;
 }
 .wkladder .lhead,
-#ladderstrip .lhead {
+#bootstrip .lhead {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4654,7 +4654,7 @@ body.stormship #ui::after {
   color: var(--dim);
 }
 .wkladder .lhead svg.ico,
-#ladderstrip .lhead svg.ico {
+#bootstrip .lhead svg.ico {
   width: 1.1em;
   height: 1.1em;
   fill: #ffd070;
@@ -4707,7 +4707,7 @@ body.stormship #ui::after {
 .wkladder {
   padding-bottom: 1.3em;
 }
-#ladderstrip {
+#bootstrip {
   position: absolute;
   left: 50%;
   right: auto;
@@ -4725,11 +4725,11 @@ body.stormship #ui::after {
   animation: jobIn 0.35s ease-out both;
   transition: opacity 0.4s, transform 0.4s;
 }
-#ladderstrip.out {
+#bootstrip.out {
   opacity: 0;
   transform: translate(-50%, -0.6em);
 }
-body.touch #ladderstrip {
+body.touch #bootstrip {
   top: calc(10.6em + var(--st));
   font-size: 0.9em;
 }
@@ -4802,7 +4802,7 @@ body.touch #ladderstrip {
   }
 }
 @media (orientation: portrait) {
-  body.touch #ladderstrip {
+  body.touch #bootstrip {
     top: auto;
     bottom: calc(13.5em + var(--sb));
   }
@@ -4863,7 +4863,7 @@ body.touch #ladderstrip {
   height: 1em;
   fill: currentColor;
 }
-#ladderstrip .dailyrow {
+#bootstrip .dailyrow {
   margin: 0.5em 0 0;
   min-width: 19em;
 }
@@ -4903,20 +4903,20 @@ body.touch #ladderstrip {
   }
   /* the boot ladder: just the seven days, low over the pad (the radio waits for it; the daily card
      lives in the pause) — the action in the middle stays clear */
-  body.touch #ladderstrip {
+  body.touch #bootstrip {
     top: auto;
     bottom: calc((var(--padh, 8.6em) + 0.4em) / 0.92);
     font-size: 0.92em;
     padding-bottom: 0.8em;
   }
-  body.touch #ladderstrip .dailyrow {
+  body.touch #bootstrip .dailyrow {
     display: none;
   }
-  body.touch #ladderstrip .lhead {
+  body.touch #bootstrip .lhead {
     margin-top: 0.3em;
     font-size: 0.86em;
   }
-  body.touch.portrait #ui:has(> #ladderstrip) #coach {
+  body.touch.portrait #ui:has(> #bootstrip) #coach {
     padding-bottom: calc(var(--padh) + 7.2em);
   }
   body.touch #strip {
@@ -5049,16 +5049,16 @@ body.touch #ladderstrip {
   body.touch.ctl-manual .rx .who span {
     display: none;
   }
-  body.touch.ctl-manual #ladderstrip {
+  body.touch.ctl-manual #bootstrip {
     top: auto;
     bottom: calc((0.6em + var(--sb)) / 0.86);
     font-size: 0.86em;
     padding-bottom: 0.7em;
   }
-  body.touch.ctl-manual #ladderstrip .dailyrow {
+  body.touch.ctl-manual #bootstrip .dailyrow {
     display: none;
   }
-  body.touch.ctl-manual #ladderstrip .lhead {
+  body.touch.ctl-manual #bootstrip .lhead {
     margin-top: 0.3em;
     font-size: 0.92em;
   }
@@ -5149,10 +5149,10 @@ body.touch #ladderstrip {
   }
 }
 /* the boot ladder's day numbers and item names stay readable at any size */
-body.touch #ladderstrip .lday b {
+body.touch #bootstrip .lday b {
   font-size: max(11px, 1em);
 }
-body.touch #ladderstrip .lday em {
+body.touch #bootstrip .lday em {
   font-size: max(11px, 0.85em);
 }
 /* upright phones: the job line starts under the upgrade chip (it may wrap to two lines), the toasts
@@ -5404,4 +5404,106 @@ body.gamepad .controls-hint .gp {
 #shipcard .shiftcard {
   max-height: calc(100% - 0.6em);
   overflow-y: auto;
+}
+/* ==================================================================== 2.17: the seated cab view */
+#seat-overlay {
+  z-index: 8;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 0.6em rgba(12, 16, 20, 0.95), inset 0 0 6em rgba(0, 0, 0, 0.55);
+}
+#seat-overlay .console {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  height: 3.2em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
+  background: linear-gradient(180deg, rgba(20, 26, 31, 0) 0%, rgba(20, 26, 31, 0.92) 45%, #12171b 100%);
+}
+#seat-overlay .lamp {
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  box-shadow: 0 0 0.6em currentColor;
+  background: currentColor;
+}
+#seat-overlay .lamp.g {
+  color: #7ee08a;
+}
+#seat-overlay .lamp.a {
+  color: #ffb347;
+}
+#seat-overlay .lamp.r {
+  color: #ff6a55;
+}
+#seat-overlay .tag {
+  color: rgba(255, 200, 130, 0.65);
+  font-size: max(0.8em, 11px);
+  letter-spacing: 0.2em;
+}
+/* phones: the pad sits where the console would be; just the window's edge */
+body.touch #seat-overlay .console {
+  display: none;
+}
+/* the shift report's tomorrow line (the weekly series' next task) */
+.shiftcard .tomorrowline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  margin-top: 0.5em;
+  font-size: 0.88em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.shiftcard .tomorrowline svg.ico {
+  width: 1.05em;
+  height: 1.05em;
+  fill: #ffd070;
+}
+/* a paint or lamp that can be bought in the crane shop */
+.paint.forsale {
+  cursor: pointer;
+  opacity: 0.85;
+}
+.paint.forsale small {
+  color: #ffd25e;
+}
+/* the grab / drop key: the keyboard's or the gamepad's, whichever is in use */
+.actkey .gp,
+.dsub .gp,
+body.gamepad .actkey .kb,
+body.gamepad .dsub .kb {
+  display: none;
+}
+body.gamepad .actkey .gp,
+body.gamepad .dsub .gp {
+  display: inline-flex;
+}
+/* a gamepad over a ship card: its buttons say which shoulder presses them */
+body.gamepad #shipcard .acts .btn.primary::after,
+body.gamepad #shipcard .acts .onemore::after {
+  margin-left: 0.4em;
+  padding: 0 0.35em;
+  border-radius: 0.35em;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 0.78em;
+}
+body.gamepad #shipcard .acts .btn.primary::after {
+  content: 'RB';
+}
+body.gamepad #shipcard .acts .onemore::after {
+  content: 'LB';
+}
+/* (the weekly row stays readable inside the smaller boot strip) */
+.weeklyrow .wh {
+  font-size: max(0.9em, 11px);
+}
+.weeklyrow .wt {
+  font-size: max(1em, 11px);
 }

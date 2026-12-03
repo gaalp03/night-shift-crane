@@ -183,6 +183,8 @@ test('no slot aboard: a carried box with nowhere to go is never a silent dead en
     Q.lowerUntil((s) => s.seat && s.seat.seated);
     out.seatValid = !!(s.seat && s.seat.valid);
     out.coachAtTruck = document.getElementById('coach').textContent;
+    // (let it settle on the bed before letting go, as a player would)
+    for (let i = 0; i < 90 && !(s.seat && s.seat.seated && s.seat.valid); i++) N.sim(1 / 30);
     N.sim(0.3);
     Q.press('Space');
     N.sim(1);

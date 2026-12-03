@@ -129,37 +129,32 @@ const returning = (streak) => [
   [streak],
 ];
 
-test('daily ladder: coming back on day 2 unlocks (and paints on) Dawn Orange, no cash; day 3 the LED lamp', { skip, timeout: 300000 }, async () => {
+test('coming back: no login ladder — the welcome strip shows the daily challenge and the weekly series; nothing is handed out; the old ladder items are in the crane shop', { skip, timeout: 300000 }, async () => {
   await withPage({ width: 1280, height: 720, init: returning(1) }, async (page) => {
     await page.waitForFunction(() => document.querySelector('#strip .strip'), null, { timeout: 15000 });
     const r = await page.evaluate(() => {
       const N = window.__nsc;
-      return {
-        strip: document.querySelector('#strip').textContent,
-        unlocked: !!N.save.data.unlocks.paint_dawn,
-        paint: N.save.data.paint,
-        crane: N.app.crane.paintId,
-        money: N.save.data.money,
-        streak: N.save.data.login.streak,
-      };
+      const strip = document.querySelector('#strip').textContent;
+      const out = { strip, unlocks: Object.keys(N.save.data.unlocks || {}), money: N.save.data.money, ladder: !!document.querySelector('.ladderrow, .lday, #ladderstrip') };
+      // the crane shop: Dawn Orange for cash
+      N.save.data.money = 5000;
+      N.app.openWorkshopInPlay ? N.app.openWorkshopInPlay() : N.app.screens.workshop('play');
+      const btn = [...document.querySelectorAll('#screens .paint.forsale')].find((b) => /Orange/.test(b.textContent));
+      out.forSale = !!btn;
+      if (btn) btn.click();
+      out.after = { paint: N.save.data.paint, money: N.save.data.money, owned: !!(N.save.data.unlocks || {}).paint_dawn };
+      return out;
     });
-    assert.equal(r.streak, 2);
-    assert.match(r.strip, /DAY 2/);
-    assert.match(r.strip, /UNLOCKED · Dawn Orange paint/);
-    assert.ok(r.unlocked && r.paint === 'dawn' && r.crane === 'dawn', 'on the crane at once: ' + JSON.stringify(r));
-    assert.equal(r.money, 40, 'no cash from the ladder');
-    assert.deepEqual(page.errors, []);
-  });
-  await withPage({ width: 1280, height: 720, init: returning(2) }, async (page) => {
-    await page.waitForFunction(() => document.querySelector('#strip .strip'), null, { timeout: 15000 });
-    const r = await page.evaluate(() => ({ strip: document.querySelector('#strip').textContent, lamp: window.__nsc.save.data.lamp, color: window.__nsc.app.crane.workLight.color.getHex() }));
-    assert.match(r.strip, /UNLOCKED · LED floodlight/);
-    assert.equal(r.lamp, 'led');
-    assert.equal(r.color, 0xe8f2ff, 'the lamp changes colour');
+    assert.match(r.strip, /WEEKLY/, 'the weekly series on the welcome strip: ' + r.strip);
+    assert.ok(!/UNLOCKED|DAY 2:/.test(r.strip), 'no ladder rows: ' + r.strip);
+    assert.deepEqual(r.unlocks, [], 'nothing handed out');
+    assert.equal(r.money, 40);
+    assert.ok(!r.ladder, 'no ladder anywhere');
+    assert.ok(r.forSale, 'Dawn Orange is for sale in the workshop');
+    assert.deepEqual(r.after, { paint: 'dawn', money: 4400, owned: true });
     assert.deepEqual(page.errors, []);
   });
 });
-
 test('storm ship: announced a ship ahead; two boxes overboard and she sails without the bonus; full she pays double + jackpot; ordinary ships stay fail-free', { skip, timeout: 300000 }, async () => {
   await withPage({ width: 1280, height: 720 }, async (page) => {
     await freshRun(page, 31);

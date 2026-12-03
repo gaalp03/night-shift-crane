@@ -21,7 +21,7 @@ import { Session } from './game/session.js';
 import { Tutorial } from './game/tutorial.js';
 import { SHIFTS, UPGRADES, endlessShip, upgradeMods, dailyShift, todayKey, dayBefore, weekKey, weekDaysLeft, portLevel, PORT_STEPS, STORM_LOSSES, SHIFT_SHIPS, utcDayKey, nextChallengeIn, dailyTask, recordDaily } from './game/levels.js';
 import { Coach } from './game/coach.js';
-import { DAILY_LADDER, ladderAt, claimLadder, awardFund, FUND_CAP, unlockEpisodePerk, EPISODE_PERKS } from './game/rewards.js';
+import { awardFund, FUND_CAP, unlockEpisodePerk, EPISODE_PERKS } from './game/rewards.js';
 import { analytics } from './core/analytics.js';
 import { detectDevice } from './core/device.js';
 import { icon } from './ui/icons.js';
@@ -64,7 +64,7 @@ const app = {
     app.timers.push({ t: sec, fn, session });
   },
   /** How muffled the mix should be right now (cab glass, a power cut). */
-  muffle: () => Math.max(app.cams && app.cams.mode === 'cab' ? 0.32 : 0, app.blackout ? 0.45 : 0),
+  muffle: () => Math.max(app.cams && (app.cams.mode === 'cab' || app.cams.mode === 'seat') ? 0.32 : 0, app.blackout ? 0.45 : 0),
   openEpilogue(from) {
     app.screens.epilogue(from);
   },
@@ -279,7 +279,7 @@ const app = {
     app.lastResult = null;
     app.session.continueRun();
     app.cams.setMode(save.data.settings.cabDefault ? 'cab' : 'chase', 1.0);
-    setCab(app.cams.mode === 'cab');
+    setCab(app.cams.mode);
     app.mode = 'play';
     showHud(true);
     audio.music.setPlaylist(musicFor(app.level), { shuffle: true });
@@ -376,12 +376,22 @@ app.setControls = (mode, how = 'settings') => {
   analytics.track('controls_pick', { mode: save.data.settings.controls, how });
 };
 
-function setCab(on, silent) {
-  const want = on ? 'cab' : 'chase';
+/** The camera's view dressing: the glass-floor frame (cab), the window and console (seat), or none. */
+function setCab(mode, silent) {
+  const want = mode === true ? 'cab' : mode === false || !mode ? 'chase' : mode;
+  const on = want === 'cab';
+  const seat = want === 'seat';
   $('cab-overlay').classList.toggle('hidden', !on);
+  let so = $('seat-overlay');
+  if (seat && !so) {
+    so = h('div#seat-overlay.hidden', h('div.console', h('i.lamp.g'), h('i.lamp.a'), h('i.lamp.r'), h('span.tag', 'CRANE 07 · CAB')));
+    $('ui').insertBefore(so, $('ui').firstChild);
+  }
+  if (so) so.classList.toggle('hidden', !seat);
+  document.body.classList.toggle('seatview', seat);
   app.crane.setCabView(on);
   app.hud.setCameraMode(want);
-  if (!silent) audio.setMuffle(Math.max(on ? 0.32 : 0, app.blackout ? 0.45 : 0));
+  if (!silent) audio.setMuffle(Math.max(on || seat ? 0.32 : 0, app.blackout ? 0.45 : 0));
   if (!on) applyCabGhost(null);
 }
 
@@ -441,12 +451,15 @@ function controlScheme() {
   return app.mouseMode ? 'mouse' : 'keys';
 }
 
+/** The camera cycle (C, the camera button, the gamepad's Y): chase → glass floor → the cab's seat → chase. */
+const CAM_CYCLE = ['chase', 'cab', 'seat'];
 function toggleCamera() {
   if (app.mode !== 'play') return;
   if (app.coach) app.coach.onUse('camera', controlScheme());
-  const on = app.cams.mode !== 'cab';
-  app.cams.setMode(on ? 'cab' : 'chase', 0.6);
-  setCab(on);
+  const i = CAM_CYCLE.indexOf(app.cams.mode);
+  const next = CAM_CYCLE[(i + 1) % CAM_CYCLE.length];
+  app.cams.setMode(next, 0.6);
+  setCab(next);
   audio.play('ui_toggle');
   audio.play('servo', { vol: 0.5 });
 }
@@ -585,7 +598,7 @@ async function runIntro(level, s, opts = {}) {
     if (!opts.boot) await wait(level.endless ? 900 : 1500);
   }
   if (app.session !== s) return;
-  setCab(app.cams.mode === 'cab');
+  setCab(app.cams.mode);
   input.clear();
   app.mode = 'play';
   showHud(true);
@@ -736,7 +749,7 @@ function updateDrop(s) {
   const done = s.endless ? s.delivered - (s.shipBase || 0) : s.delivered;
   const label = carry ? 'DROP' : g && g.ready ? 'GRAB' : `${Math.max(0, done)}/${quota}`;
   const ready = carry ? stage === 0 || first || !!(seat && seat.seated && seat.valid) : !!(g && g.ready);
-  app.hud.setDrop({ show: true, label, ready, sub: app.touchMode ? '' : '<span class="kbd">SPACE</span>', timeK: s.timeTotal ? s.time / s.timeTotal : 1 });
+  app.hud.setDrop({ show: true, label, ready, sub: app.touchMode ? '' : '<span class="kbd kb">SPACE</span><span class="gpad gp">A</span>', timeK: s.timeTotal ? s.time / s.timeTotal : 1 });
 }
 
 /** The landing target is never lost: off screen, an arrow on the screen edge points to it. */
@@ -784,12 +797,6 @@ function applyHudStage() {
 function bar(k, cls = '') {
   return `<span class="pbar${cls}"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></span>`;
 }
-function ladder(day) {
-  let out = '<span class="ladder">';
-  for (let i = 1; i <= 7; i++) out += `<i class="${i < day ? 'done' : i === day ? 'now' : ''}${i === 7 ? ' jack' : ''}"></i>`;
-  return out + '</span>';
-}
-
 /** After a ship: what it paid, and the very next thing to play for — it never blocks (auto-continues). */
 function showShipCard(s, e, cash) {
   const root = $('shipcard');
@@ -948,6 +955,9 @@ function endShift(s, e, cash) {
   const rep = { night: d.night || 1, ships: nightShips(s), placed: s.stats.placed - n0.placed, perfects: s.stats.perfect - n0.perfect, takings: Math.max(0, d.stats.earned - n0.earned) };
   d.night = rep.night + 1;
   d.stats.nights = (d.stats.nights || 0) + 1;
+  rep.record = rep.takings > (d.stats.bestNight || 0) && rep.takings > 0;
+  rep.best = Math.max(d.stats.bestNight || 0, rep.takings);
+  d.stats.bestNight = rep.best;
   save.checkpoint();
   // the next night's ship waits at sea while the report is up (a few seconds at most: never a wall)
   s.swapHold = 14;
@@ -1056,19 +1066,6 @@ function adaptStruggle(s, why) {
   analytics.track('adapt', { kind: 'struggle', why, ship: s.shipIndex + 1 });
 }
 
-/** The 7-day ladder as a row of days: owned ones ticked, tomorrow's lit. */
-function ladderRow(tomorrow) {
-  const u = save.data.unlocks || {};
-  const cells = [];
-  for (let day = 1; day <= 7; day++) {
-    const r = DAILY_LADDER.find((x) => x.day === day);
-    const own = day === 1 || (r && u[r.id]);
-    const lit = day === tomorrow;
-    cells.push(`<span class="lday${own ? ' own' : ''}${lit ? ' lit' : ''}" title="${r ? r.name : 'Clocked in'}">${icon(own && !lit ? 'check' : r ? r.icon : 'star')}<b>${day}</b>${lit && r ? `<em>${r.name}</em>` : ''}</span>`);
-  }
-  return `<div class="ladderrow">${cells.join('')}</div>`;
-}
-
 function showShiftReport(s, e, cash, rep) {
   const root = $('shipcard');
   root.innerHTML = '';
@@ -1081,11 +1078,9 @@ function showShiftReport(s, e, cash, rep) {
     nextNight(s);
   };
   const goal = cardGoal(s, e, cash);
-  const L = save.data.login || { streak: 1 };
-  const tomorrow = Math.min(7, (L.streak || 1) + 1);
-  // tomorrow, said plainly: the ladder's reward, and what is new on the next night
-  const st = L.streak || 1;
-  const rew = ladderAt(st + 1).now || ladderAt(st).next;
+  // tomorrow, said plainly: the weekly series' next task, and what is new on the next night
+  const WK = weekly(save.data);
+  const tw = WK.tomorrow && !WK.tomorrow.done ? `Weekly day ${WK.tomorrow.day}: ${WK.tomorrow.text}` : 'A new daily challenge';
   const extra = oneMoreCash(rep.night);
   const oneMore = () => {
     if (done) return;
@@ -1104,11 +1099,11 @@ function showShiftReport(s, e, cash, rep) {
     'div.shipcard.shiftcard.good',
     h('div.t1', { html: icon('moon') + `<span>06:00 · NIGHT ${rep.night} DONE</span>` }),
     h('div.sub', 'Pier Seven · the day crew takes over'),
-    h('div.srows', { html: R('Ships worked', rep.ships) + R('Boxes placed', rep.placed) + R('Perfects', rep.perfects) + R('Takings', '$' + fmtNum(rep.takings)) }),
+    h('div.srows', { html: R('Ships worked', rep.ships) + R('Boxes placed', rep.placed) + R('Perfects', rep.perfects) + R('Takings', '$' + fmtNum(rep.takings)) + R(rep.record ? 'New best night' : 'Best night', '$' + fmtNum(rep.best || 0)) }),
     h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') }),
     h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
     dailyRow(),
-    h('div.wkladder', { html: `<div class="lhead">${icon('gift')}<span>TOMORROW · DAY ${tomorrow}${rew ? ': ' + rew.name : ''}</span></div>` + ladderRow(tomorrow) }),
+    h('div.tomorrowline', { html: `${icon('gift')}<span>TOMORROW · ${tw}</span>` }),
     rep.next && rep.next.length ? h('div.nextnight', { html: icon('star') + `<span>Next night: <b>${sayWrinkles(rep.next)}</b></span>` }) : null,
     weeklyRow(),
     h(
@@ -1148,17 +1143,15 @@ function dailyRow() {
   });
 }
 
-/** Boot: the daily challenge and the 7-day ladder for a moment, tomorrow's item lit (never in the way). */
-function showLadderStrip(dur = 3000, tries = 0) {
-  if ($('ladderstrip')) return;
+/** Boot: the two reasons to come back — today's daily challenge and the weekly series — for a moment (never in the way). */
+function showBootStrip(dur = 3000, tries = 0) {
+  if ($('bootstrip')) return;
   // (on a phone it shares the low spot with the radio: it waits until the radio is quiet)
   if (document.body.classList.contains('touch') && app.radio.busy) {
-    if (tries < 40 && app.mode === 'play') setTimeout(() => showLadderStrip(dur, tries + 1), 1000);
+    if (tries < 40 && app.mode === 'play') setTimeout(() => showBootStrip(dur, tries + 1), 1000);
     return;
   }
-  const L = save.data.login || { streak: 1 };
-  const tomorrow = Math.min(7, (L.streak || 1) + 1);
-  const el = h('div#ladderstrip', { html: dailyRow().outerHTML + `<div class="lhead">${icon('gift')}<span>COME BACK TOMORROW · DAY ${tomorrow}</span></div>` + ladderRow(tomorrow) });
+  const el = h('div#bootstrip', { html: dailyRow().outerHTML + weeklyRow().outerHTML });
   $('ui').appendChild(el);
   setTimeout(() => {
     el.classList.add('out');
@@ -1197,14 +1190,13 @@ function showReturnPreview() {
   const l = app.harbor.portLevel || 0;
   const boxes = Math.floor(8 * (6 + 4 * l));
   const crew = boxes * (12 + 5 * l);
-  // tomorrow's step on the daily ladder (or the next one ahead)
-  const st = (save.data.login && save.data.login.streak) || 1;
-  const tday = st + 1;
-  const tr = ladderAt(tday).now || ladderAt(st).next;
+  // tomorrow: the weekly series' next task (the daily challenge is new every day anyway)
+  const WK = weekly(save.data);
+  const tt = WK.tomorrow && !WK.tomorrow.done ? WK.tomorrow : null;
   const card = h(
     'div.strip.preview',
     h('div.row', { html: `<b class="sthead">TOMORROW</b>` }),
-    h('div.row', { html: icon('gift') + `<span class="w">DAY ${tday}</span>${ladder(Math.min(7, tday))}<span class="amt">${tr ? tr.name : 'Night ' + (save.data.night || 2)}</span>` }),
+    h('div.row', { html: icon('trophy') + `<span class="w">WEEKLY ${WK.count}/7</span>${bar(WK.count / 7)}<span class="amt">${tt ? 'Day ' + tt.day + ': ' + tt.text : 'A new daily challenge'}</span>` }),
     h('div.row', { html: icon('truck') + `<span class="w">AWAY</span>${bar(1)}<span class="amt">+$${fmtNum(crew)}</span>` }),
     h('div.acts', h('button.btn.small.primary', { onclick: () => out(), html: icon('check') + 'OK' }))
   );
@@ -1308,12 +1300,34 @@ function nextGoal(s) {
   const ships = s.stats.ships || 0;
   const m = (Math.floor(ships / 5) + 1) * 5;
   cands.push({ lbl: 'Ship', text: `Milestone: ship ${m} (${ships}/${m})`, k: (ships % 5) / 5, prio: -0.02 });
+  // tonight's takings against the best night so far (the record to beat)
+  const best = d.stats.bestNight || 0;
+  if (best > 0 && app.nightStart && app.nightStart.s === s) {
+    const now = Math.max(0, (d.stats.earned || 0) - app.nightStart.earned);
+    if (now < best) cands.push({ lbl: 'Record', text: `Best night $${fmtNum(now)}/$${fmtNum(best)}`, k: now / best, prio: 0.06 });
+  }
   cands.sort((a, b) => b.k + b.prio - (a.k + a.prio));
   return cands[0];
 }
 
+/** Tonight's takings pass the best night ever: said once, as it happens. */
+function checkNightRecord(s) {
+  const d = save.data;
+  const best = d.stats.bestNight || 0;
+  const ns = app.nightStart;
+  if (!best || !ns || ns.s !== s || ns.recordSaid) return;
+  if ((d.stats.earned || 0) - ns.earned > best) {
+    ns.recordSaid = true;
+    app.juice.banner('NIGHT RECORD BROKEN', `Past your best night: $${fmtNum(best)}`, 2600);
+    audio.play('sax_combo', { vol: 0.8 });
+    sdk.happytime();
+    analytics.track('night_record', { best });
+  }
+}
+
 function updateGoals(s) {
   if (!s.endless || s.attract) return;
+  checkNightRecord(s);
   s.goalIdx = s.goalIdx || 0;
   let g = goalAt(s.goalIdx);
   const v = Math.min(g.n, g.val(s));
@@ -1505,8 +1519,8 @@ function bindSession(s) {
       app.after(3.2, () => {
         // day one of the login streak, and the promise of day two
         app.after(5, () => {
-          const nx = ladderAt(1).next;
-          j.toast({ text: `Day 1 on the quay · come back tomorrow: ${nx.name}`, kind: 'good', key: 'login1', dur: 5000 });
+          const wk = weekly(save.data);
+          j.toast({ text: `Come back tomorrow: a new daily challenge${wk.tomorrow ? ' and weekly day ' + wk.tomorrow.day : ''}`, kind: 'good', key: 'login1', dur: 5000 });
         }, s);
         app.radio.say([{ who: 'dispatch', text: 'Nice work, Seven.' }]);
       }, s);
@@ -2302,7 +2316,7 @@ async function boot() {
   });
   if (!app.touchMode && !save.data.flags.keysIntro) setTimeout(showKeysIntro, 600);
   if (!first && (idle || login)) setTimeout(() => showWelcomeStrip(idle, login), 1500);
-  else setTimeout(() => showLadderStrip(), first ? 400 : 900);
+  else setTimeout(() => showBootStrip(), first ? 400 : 900);
   // outside analytics on the page (beyond the platform SDK): new players get a small, non-blocking note
   if (first && analytics.external()) setTimeout(showPrivacyNote, 2500);
 }
@@ -2412,36 +2426,20 @@ function daysBetween(a, b) {
 
 // ====================================================================== returning players
 
-/** Daily visits climb a ladder of unlocks (paints, the LED lamp, the Night Owl rig, Berth B …), never cash. */
+/** A new calendar day's first visit (counted for the welcome strip and analytics; nothing is granted). */
 function dailyLogin(first) {
   const L = (save.data.login = save.data.login || { last: '', streak: 0, best: 0 });
   const today = todayKey();
   if (L.last === today) return null;
-  // (no missed-day penalty: every day you come back moves you up the ladder)
   L.streak = (L.streak || 0) + 1;
   L.last = today;
   L.best = Math.max(L.best || 0, L.streak);
   save.flush();
-  // (a brand-new player's day one is the install day: the ladder starts paying on day two)
   if (first) return null;
-  const got = claimLadder(save.data, L.streak);
-  for (const r of got) equipReward(r);
-  if (got.length) save.flush();
-  return { day: L.streak, got, next: ladderAt(L.streak).next };
+  return { day: L.streak };
 }
 
-/** A new unlock goes straight on the crane (it is a reward: the player should see it at once). */
-function equipReward(r) {
-  const d = save.data;
-  if (r.paint) d.paint = r.paint;
-  if (r.lamp) d.lamp = r.lamp;
-  if (r.kind === 'plate') d.plate = 'gold';
-  if (r.kind === 'berth') d.settings.berth = 'B';
-  app.applyPaint();
-  analytics.track('daily_unlock', { id: r.id, day: r.day });
-}
-
-/** Berth B (day 14 of the ladder): every ship there carries one more box, and pays 25% more. */
+/** Berth B (from the crane shop): every ship there carries one more box, and pays 25% more. */
 /**
  * New wrinkles get one short line the first time a player meets them (never a tutorial), and every
  * first appearance in a run is logged (app.novel) for the playtest's timeline.
@@ -2521,18 +2519,15 @@ function showWelcomeStrip(idle, login) {
     const rect = card.getBoundingClientRect();
     if (idle) save.data.stats.crew = (save.data.stats.crew || 0) + idle.boxes;
     if (total) earn(total * k, { screen: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
-    if (login) analytics.track('daily_reward_claim', { day: login.day, unlocks: login.got.map((r) => r.id).join(',') });
+    if (login) analytics.track('return_visit', { day: login.day });
     if (idle) analytics.track('idle_collect', { boxes: idle.boxes, amount: idle.cash * k });
     card.classList.add('out');
     setTimeout(() => (root.innerHTML = ''), 320);
   };
   const rows = [];
   if (idle) rows.push(h('div.row', { html: icon('truck') + `<span class="w">AWAY</span>${bar(idle.hrs / 8)}<span class="amt">+$${fmtNum(idle.cash)}</span>` }));
-  if (login) {
-    // today's unlock (it is already on the crane), or how far the next one is
-    for (const r of login.got) rows.push(h('div.row.unlock', { html: icon(r.icon) + `<span class="w">DAY ${r.day}</span><span class="amt">UNLOCKED · ${r.name}</span>` }));
-    if (!login.got.length && login.next) rows.push(h('div.row', { html: icon('gift') + `<span class="w">DAY ${login.day}</span>${bar(login.day / login.next.day)}<span class="amt">DAY ${login.next.day}: ${login.next.name}</span>` }));
-  }
+  // the weekly series: where it stands, and today's task
+  rows.push(weeklyRow());
   const acts = h('div.acts');
   // straight into today's challenge (the scored run), from the welcome strip
   if (app.dailyUnlocked() && !app.dailyRecord().scored)
@@ -2570,10 +2565,11 @@ function showPrivacyNote() {
 }
 
 /** What tomorrow brings — for the pause card and the end-of-shift report. Only things that exist. */
+app.analytics = analytics;
+
 app.tomorrow = () => {
-  const L = save.data.login || { streak: 0 };
-  const nx = ladderAt(L.streak || 0).next;
-  const lines = [nx ? (nx.day === (L.streak || 0) + 1 ? `Day ${nx.day}: ${nx.name}` : `Day ${(L.streak || 0) + 1} on the ladder · day ${nx.day}: ${nx.name}`) : `Day ${(L.streak || 0) + 1} on the quay`];
+  const WK = weekly(save.data);
+  const lines = [WK.tomorrow && !WK.tomorrow.done ? `Weekly day ${WK.tomorrow.day}: ${WK.tomorrow.text}` : `Weekly series: ${WK.count}/7`];
   const f = save.data.fund || {};
   lines.push(`Daily ship: up to ${FUND_CAP} port fund (${f.n || 0} saved)`);
   const weekEnds = weekDaysLeft() === 1;
@@ -2772,7 +2768,25 @@ function menuTargets(scr) {
 }
 
 /** D-pad / stick moves a highlight between buttons, A presses, B goes back. */
+/**
+ * A ship card or the shift report over live play, with a gamepad: RB presses its main button (Next /
+ * the next night), LB its other offer (one more ship, or Unlock). (A stays the crane's grab / drop.)
+ */
+function padCards() {
+  if (input.lastDevice !== 'gamepad' || app.mode !== 'play') return;
+  const card = document.querySelector('#shipcard .shipcard:not(.out)');
+  if (!card) return;
+  if (input.touchPressed.has('cardMain')) {
+    const b = card.querySelector('.acts .btn.primary');
+    if (b) b.click();
+  } else if (input.touchPressed.has('cardAlt')) {
+    const b = card.querySelector('.acts .onemore, .acts .btn.teal');
+    if (b) b.click();
+  }
+}
+
 function padMenus() {
+  padCards();
   // a gamepad in hand: its own button hints everywhere, and its card the first time it drives
   const gp = input.lastDevice === 'gamepad';
   if (gp !== !!app._gpOn) {
@@ -2842,7 +2856,7 @@ function updateAmbience(dt) {
   const a = app.amb;
   if (!a || !audio.ctx || audio.ctx.state !== 'running') return;
   const w = app.weather.cur;
-  const cab = app.cams.mode === 'cab' ? 1 : 0;
+  const cab = app.cams.mode === 'cab' || app.cams.mode === 'seat' ? 1 : 0;
   const menuDuck = app.mode === 'menu' ? 0.6 : 1;
   a.rain.set(clamp(w.rain, 0, 1) * 0.85 * (1 - cab * 0.55) * menuDuck);
   a.rainCab.set(clamp(w.rain, 0, 1) * cab * 0.9);
@@ -3164,6 +3178,8 @@ function tick(raw) {
   }
   // coaching (one prompt at a time) and the automatic helpers it hands out
   if (app.mode === 'play' && s && !s.attract && !app.tutorial) {
+    const sch = controlScheme();
+    s.oneTouch = sch === 'touch' || sch === 'mouse';
     app.coach.update(s, (performance.now() - (app.lastInput || 0)) / 1000);
     // a long stall on one of the first ships: the assist stays on, the hints come back sooner
     if (s.endless && s.shipIndex <= 2 && s.phase === 'play' && !s.attract && s._stallShip !== s.shipIndex && s.elapsed - Math.max(s._lastPlacedAt || 0, s._dockedAt || 0) > 45) {

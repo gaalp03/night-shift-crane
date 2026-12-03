@@ -59,7 +59,7 @@ test('06:00: tomorrow’s reward and the next night’s new wrinkles on the repo
     out.left = N.save.data.promise.ids.slice();
     return out;
   }, toDawn.toString());
-  assert.match(r.text, /TOMORROW · DAY 2: Dawn Orange paint/, 'the concrete reward: ' + r.text);
+  assert.match(r.text, /TOMORROW · (Weekly day \d: [A-Z]|A new daily challenge)/, 'tomorrow, concretely: ' + r.text);
   // (the night itself introduced some wrinkles: the headline names the first ones still not met)
   assert.equal(r.promise.length, 2);
   assert.ok(r.promise.every((p) => !r.seenAtEnd[p]), 'not met yet: ' + r.promise);
@@ -172,5 +172,28 @@ test('the weekly series: on the pause card; a task done pays and says so', { ski
   assert.match(r.toast, /WEEKLY 1\/7 · Fill 3 ships · \+\$120/);
   assert.match(r.row, /WEEKLY 1\/7/);
   assert.match(r.row, /Aurora Line/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the best night: tonight’s takings race it on the plate, a banner when it falls, kept at 06:00', { skip, timeout: 300000 }, async () => {
+  await freshRun(page, 15);
+  const r = await page.evaluate(() => {
+    const N = window.__nsc;
+    const s = N.app.session;
+    const d = N.save.data;
+    N.app.warming = false;
+    d.stats.bestNight = 500;
+    d.money = 0; // (no upgrade within reach: the record is the line to show)
+    if (!N.app.nightStart || N.app.nightStart.s !== s) N.app.nightStart = { s, ships: 0, placed: 0, perfect: 0, earned: d.stats.earned || 0 };
+    N.app.nightStart.earned = d.stats.earned || 0;
+    N.sim(0.2);
+    const plate = (document.querySelector('.hud-tl .goals') || {}).textContent || '';
+    d.stats.earned = (d.stats.earned || 0) + 600;
+    N.sim(0.2);
+    const banner = document.getElementById('bursts').textContent;
+    return { plate, banner };
+  });
+  assert.match(r.plate, /Best night \$\d+\/\$500/, 'the record to beat: ' + r.plate);
+  assert.match(r.banner, /NIGHT RECORD BROKEN/);
   assert.deepEqual(page.errors, []);
 });

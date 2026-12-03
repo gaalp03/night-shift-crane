@@ -138,7 +138,7 @@ test('countering a swing pays COUNTERED +$40 â€” only once the load hangs quiet,
   });
 });
 
-test('06:00: after eight ships dawn comes up and the shift report has the nightâ€™s numbers, one goal, one teaser and the 7-day ladder; one tap starts night 2', { skip, timeout: 300000 }, async () => {
+test('06:00: after eight ships dawn comes up and the shift report has the nightâ€™s numbers, one goal, one teaser and tomorrowâ€™s weekly task; one tap starts night 2', { skip, timeout: 300000 }, async () => {
   await withPage({ width: 1280, height: 720 }, async (page) => {
     await freshRun(page, 11);
     const r = await page.evaluate(() => {
@@ -165,8 +165,8 @@ test('06:00: after eight ships dawn comes up and the shift report has the nightâ
         card: card ? card.textContent : '',
         goals: card ? card.querySelectorAll('.nextgoal').length : 0,
         teasers: card ? card.querySelectorAll('.teaser').length : 0,
-        days: card ? card.querySelectorAll('.lday').length : 0,
-        lit: card && card.querySelector('.lday.lit') ? card.querySelector('.lday.lit').textContent : '',
+        tomorrow: card && card.querySelector('.tomorrowline') ? card.querySelector('.tomorrowline').textContent : '',
+        ladder: card ? card.querySelectorAll('.lday, .ladderrow').length : -1,
         dawn: N.app.harbor.dayTarget,
         held: s.phase === 'swap' && s.swapHold > 0,
         night: N.save.data.night,
@@ -194,8 +194,8 @@ test('06:00: after eight ships dawn comes up and the shift report has the nightâ
     assert.equal(r.goals, 1, 'exactly one next goal');
     assert.equal(r.teasers, 1, 'one story teaser');
     assert.match(r.card, /Night 2: /);
-    assert.equal(r.days, 7, 'the 7-day ladder');
-    assert.match(r.lit, /2/, 'tomorrow (day 2) lit: ' + r.lit);
+    assert.match(r.tomorrow, /TOMORROW Â· (Weekly day \d: |A new daily challenge)/, 'tomorrow, from the weekly series: ' + r.tomorrow);
+    assert.equal(r.ladder, 0, 'no login ladder');
     assert.equal(r.dawn, 1, 'dawn comes up');
     assert.ok(r.held, 'the next ship waits while the report is up');
     assert.equal(r.night, 2);
@@ -209,18 +209,19 @@ test('06:00: after eight ships dawn comes up and the shift report has the nightâ
   });
 });
 
-test('boot: the 7-day ladder strip shows for a moment, day 2 lit as an item', { skip, timeout: 300000 }, async () => {
+test('boot: the daily challenge and the weekly series show for a moment (no ladder), never in the way', { skip, timeout: 300000 }, async () => {
   await withPage({ width: 1280, height: 720, until: 'frame' }, async (page) => {
-    await page.waitForFunction(() => document.getElementById('ladderstrip'), null, { timeout: 8000, polling: 50 });
+    await page.waitForFunction(() => document.getElementById('bootstrip'), null, { timeout: 8000, polling: 50 });
     const r = await page.evaluate(() => {
-      const el = document.getElementById('ladderstrip');
-      return { text: el.textContent, lit: el.querySelector('.lday.lit').textContent, days: el.querySelectorAll('.lday').length, pe: getComputedStyle(el).pointerEvents, mode: window.__nsc.app.mode };
+      const el = document.getElementById('bootstrip');
+      return { text: el.textContent, ladder: el.querySelectorAll('.lday').length, pe: getComputedStyle(el).pointerEvents, mode: window.__nsc.app.mode };
     });
-    assert.equal(r.days, 7);
-    assert.match(r.lit, /2.*Dawn Orange paint/, 'day 2 lit with its item: ' + r.lit);
+    assert.match(r.text, /DAILY CHALLENGE/);
+    assert.match(r.text, /WEEKLY \d\/7/);
+    assert.equal(r.ladder, 0, 'no ladder');
     assert.equal(r.pe, 'none', 'never in the way');
     assert.equal(r.mode, 'play', 'over live play');
-    await page.waitForFunction(() => !document.getElementById('ladderstrip'), null, { timeout: 8000, polling: 100 });
+    await page.waitForFunction(() => !document.getElementById('bootstrip'), null, { timeout: 8000, polling: 100 });
     assert.deepEqual(page.errors, []);
   });
 });

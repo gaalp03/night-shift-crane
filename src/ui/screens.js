@@ -4,11 +4,12 @@ import { ZONES, GAME_VERSION, SCORE } from '../config.js';
 const SCORE_HOT = SCORE.hot;
 import { SHIFTS, UPGRADES, RIG_SETUPS, starThresholds } from '../game/levels.js';
 import { PAINTS, LAMPS } from '../world/crane.js';
-import { DAILY_LADDER, FUND_SHOP, FUND_CAP, EPISODE_PERKS, buyWithFund } from '../game/rewards.js';
+import { CRANE_SHOP, buyFromShop, FUND_SHOP, FUND_CAP, EPISODE_PERKS, buyWithFund } from '../game/rewards.js';
 import { AWARDS } from '../game/awards.js';
 import { icon } from './icons.js';
 import { cargoChip } from './hud.js';
 import { audio } from '../core/audio.js';
+import { input } from '../core/input.js';
 import { save } from '../core/save.js';
 import { gfx } from '../core/gfx.js';
 import { BLACK_BOXES, BLACK_ORDER, EPILOGUES, epilogue, tally, episodeFor } from '../game/story.js';
@@ -404,20 +405,43 @@ export class Screens {
       const stars = save.totalStars();
       const un = d.unlocks || {};
       const gate = (id) => {
-        const r = DAILY_LADDER.find((x) => x.id === id);
-        if (r) return `DAY ${r.day}`;
+        const r = CRANE_SHOP.find((x) => x.id === id);
+        if (r) return `${icon('coin')} ${fmtNum(r.price)}`;
         const f = FUND_SHOP.find((x) => x.id === id);
         return f ? `FUND ${f.cost}` : '';
+      };
+      // a shop item bought with shift earnings goes straight on the crane
+      const buy = (id) => {
+        const it = buyFromShop(d, id);
+        if (!it) {
+          audio.play('ui_error');
+          return false;
+        }
+        if (it.paint) d.paint = it.paint;
+        if (it.lamp) d.lamp = it.lamp;
+        if (it.kind === 'plate') d.plate = 'gold';
+        save.checkpoint();
+        app.applyPaint();
+        if (app.upgradesChanged && it.kind === 'berth') app.upgradesChanged();
+        if (app.hud) app.hud.setMoney(d.money, app.canUpgrade && app.canUpgrade());
+        audio.play('ui_buy');
+        if (app.analytics) app.analytics.track('shop_buy', { id });
+        return true;
       };
       for (const id in PAINTS) {
         const p = PAINTS[id];
         const open = p.unlock ? !!un[p.unlock] : stars >= p.cost;
+        const forSale = !open && p.unlock && CRANE_SHOP.some((x) => x.id === p.unlock);
         paints.appendChild(
           h(
-            `button.paint${d.paint === id ? '.sel' : ''}${open ? '' : '.locked'}`,
+            `button.paint${d.paint === id ? '.sel' : ''}${open ? '' : '.locked'}${forSale ? '.forsale' : ''}`,
             {
               style: { '--c': '#' + p.main.toString(16).padStart(6, '0') },
               onclick: () => {
+                if (forSale) {
+                  if (buy(p.unlock)) render();
+                  return;
+                }
                 if (!open) return;
                 d.paint = id;
                 save.commit();
@@ -436,12 +460,17 @@ export class Screens {
       for (const id in LAMPS) {
         const l = LAMPS[id];
         const open = !l.unlock || !!un[l.unlock];
+        const forSale = !open && CRANE_SHOP.some((x) => x.id === l.unlock);
         lamps.appendChild(
           h(
-            `button.paint${(d.lamp || 'sodium') === id ? '.sel' : ''}${open ? '' : '.locked'}`,
+            `button.paint${(d.lamp || 'sodium') === id ? '.sel' : ''}${open ? '' : '.locked'}${forSale ? '.forsale' : ''}`,
             {
               style: { '--c': '#' + (l.color == null ? 0xffb347 : l.color).toString(16).padStart(6, '0') },
               onclick: () => {
+                if (forSale) {
+                  if (buy(l.unlock)) render();
+                  return;
+                }
                 if (!open) return;
                 d.lamp = id;
                 save.commit();
@@ -451,7 +480,7 @@ export class Screens {
             },
             h('span.dot'),
             l.name,
-            open ? null : h('small', gate(l.unlock))
+            open ? null : h('small', { html: gate(l.unlock) })
           )
         );
       }
@@ -485,8 +514,20 @@ export class Screens {
           )
         );
       }
-      // berth B (the ladder's day 14) and the story perks earned so far
+      // the crane shop's bigger items (the gold cab plate, Berth B), then Berth B's switch and the perks
       extras.innerHTML = '';
+      for (const it of CRANE_SHOP.filter((x) => x.kind === 'plate' || x.kind === 'berth')) {
+        if (un[it.id]) continue;
+        const can = d.money >= it.price;
+        extras.appendChild(
+          h(
+            'div.up.shopitem',
+            h('div.glyph', { html: icon(it.icon) }),
+            h('div.info', h('b', it.name), h('span', it.kind === 'berth' ? 'For good · switch berths any time' : 'Your name in gold on the cab')),
+            h(`button.btn.small${can ? '.primary' : ''}`, { disabled: !can, onclick: () => buy(it.id) && render(), html: icon('coin') + fmtNum(it.price) })
+          )
+        );
+      }
       if (un.berth_b) {
         const seg = h('div.seg');
         for (const b of ['A', 'B'])
@@ -522,7 +563,7 @@ export class Screens {
     const card = h(
       'div.card.wide',
       h('div.card-head', h('h2', 'Workshop'), h('span.money', { html: icon('coin') }, moneyEl)),
-      h('div.card-body', shop, extras, h('div.section-label', 'Crane paint · stars, the daily ladder, the port fund'), paints, h('div.section-label', 'Work lamp'), lamps, h('div.section-label', 'Port fund'), fundEl),
+      h('div.card-body', shop, extras, h('div.section-label', 'Crane paint · stars, the crane shop, the port fund'), paints, h('div.section-label', 'Work lamp'), lamps, h('div.section-label', 'Port fund'), fundEl),
       h('div.card-foot', h('button.btn.ghost', { 'data-sound': 'ui_back', onclick: back, html: icon('back') + 'Back' }))
     );
     return this._mount('workshop', h('div.screen.dim', card));
@@ -742,7 +783,9 @@ export class Screens {
     const app = this.app;
     const touch = app.touchMode;
     const helpText = () =>
-      touch
+      input.lastDevice === 'gamepad'
+        ? 'Left stick or D-pad: move · RT hoist · LT lower · A grab / drop · Y camera view · B horn · Start pause · RB / LB the ship card’s buttons'
+        : touch
         ? app.manualTouch()
           ? 'Stick: move the crane · arrows: hoist / lower · round button: grab / drop · drag the view to look around'
           : 'Drag: move the crane · let go over a slot: it lands · tap: grab / drop · the hoist works by itself'

@@ -17,7 +17,10 @@ const _q = new THREE.Quaternion();
 // the drum's speed, how far the load may lag behind it (rope life), the pay-out speed (x hoist speed)
 // and the pay-out rate (m/s) below which it leaves the load alone (a slow creep has no stutter, and an
 // automatic set-down must be able to settle the load onto its seat)
-const PAYOUT = { carry: 0.9, gain: 7, lag: 0.04, speed: 0.8, from: 1.0 };
+// (the winch carries the whole weight and steers the load's speed so a little slack stays in the
+// falls: `slack` m kept, taken up at `take` per second; carrying less left the box running ahead of the
+// drum until the cable caught it with a jolt, again and again — the bounce)
+const PAYOUT = { carry: 1.0, gain: 40, slack: 0.15, take: 6, speed: 0.8, from: 0.05, brake: 14 };
 
 export class Rig {
   constructor(phys, { x = DIM.LANE_X, z = 0, rope = 8, mods = {} } = {}) {
@@ -128,7 +131,10 @@ export class Rig {
     // (paying out runs a little slower than hauling in: with the load following the drum it would
     // otherwise come down faster than it ever did when it fell stop-start)
     const target = -ctl.hoist * maxVr * (ctl.hoist < 0 ? PAYOUT.speed : 1);
-    this.vr = approach(this.vr, target, TUNE.hoistAccel * h);
+    // (stopping a pay-out, the drum eases off at a rate the load on the cable can follow: it settles
+    // with a little give instead of being caught short by the cable)
+    const easing = this.vr > 0 && target < this.vr ? Math.min(TUNE.hoistAccel, PAYOUT.brake) : TUNE.hoistAccel;
+    this.vr = approach(this.vr, target, easing * h);
     let len = this.rope + this.vr * h;
     const used = this.anchorDistance();
     this.slack = Math.max(0, this.rope - used);
@@ -167,8 +173,18 @@ export class Rig {
     // paying out: the winch lets the load down at the drum's speed rather than dropping it onto the
     // end of the cable every step (that stop-start was the stutter); some give is left in it
     let fy = 0;
-    if (this.vr > PAYOUT.from && this.slack < 0.6 && !this.frozen) {
-      const want = -this.vr * (1 - PAYOUT.lag);
+    // (any pay-out speed, so a slow creep, a stop and the last metre above a slot are as smooth as a
+    // full-speed descent; it only ever carries the weight of a load that is still coming down with the
+    // drum, so a box that touches down rests its whole weight on its seat at once)
+    // (once the drum has stopped it keeps the load coming down onto the taut cable gently, so what slack
+    // was left is taken up softly instead of the box dropping onto the end of the cable)
+    // (only for a moment after a pay-out stops: a hanging, swinging load is the cable's and gravity's)
+    if (this.vr > PAYOUT.from) this._settleT = 0.7;
+    else this._settleT = Math.max(0, (this._settleT || 0) - h);
+    const settling = this._settleT > 0 && this.vr >= 0 && this.slack > 0.02 && v.y < 0;
+    if ((this.vr > PAYOUT.from || settling) && this.slack < 0.6 && !this.frozen) {
+      const keep = PAYOUT.slack * clamp(this.vr, 0, 1);
+      const want = -this.vr - PAYOUT.take * (this.slack - keep);
       fy = Math.max(0, mass * (-TUNE.gravity * PAYOUT.carry + PAYOUT.gain * (want - v.y)));
     }
     spr.addForce({ x: fx, y: fy, z: fz }, true);

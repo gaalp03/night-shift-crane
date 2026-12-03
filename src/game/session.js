@@ -784,6 +784,7 @@ export class Session extends Emitter {
     // (countering is judged on the player's own steering, never on the one-finger or snap automation)
     if (!warm) this._watchCounter(h, this._pAxes || ctl);
     ctl.accel = this.keyboardFeel && !warm ? KEY_ACCEL : 1;
+    this.env.altitude = this.altitude;
     rig.fixedUpdate(h, ctl, this.env);
     this.gantryBody.setNextKinematicTranslation({ x: 0, y: 0, z: rig.z });
     this.ship.fixedUpdate(this.simT, h);
@@ -1023,6 +1024,9 @@ export class Session extends Emitter {
     }
     w.t += h;
     w.peak = Math.max(w.peak, off);
+    // (the crane steering itself to a finger's or a click's point is not the player countering a swing:
+    // no COUNTERED, and no STEADY either — that chime would read as the same bonus)
+    if (this.target || this.oneTouch) w.auto = true;
     // driving the trolley under the load (towards where it has swung) takes the energy out
     const steer = Math.hypot(ctl.x, ctl.z);
     w.off = off;
@@ -1031,6 +1035,11 @@ export class Session extends Emitter {
     // quiet means hanging still under the trolley, not just swinging through the middle
     const rv = Math.hypot(rig.sprVel.x - rig.vx, rig.sprVel.z - rig.vz);
     w.quiet = off < COUNTER.quietAt && rv < COUNTER.quietSpeed ? (w.quiet || 0) + h : 0;
+    if (w.auto && w.quiet >= COUNTER.quietHold) {
+      this._cw = null;
+      this._counterCool = 2;
+      return;
+    }
     if (w.quiet >= COUNTER.quietHold && w.held >= COUNTER.minHold) {
       this._cw = null;
       this._counterCool = COUNTER.cooldown;

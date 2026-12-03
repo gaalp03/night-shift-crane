@@ -41,7 +41,7 @@ const AUDIT = () => {
   add('job', '#jobline');
   add('wind', '.hud-bl');
   add('goals', '.hud-tl .goals');
-  add('ladder', '#ladderstrip');
+  add('boot', '#bootstrip');
   add('strip', '#strip .strip');
   add('toast', '#toasts .toast');
   add('radio', '#radio.on .rx');

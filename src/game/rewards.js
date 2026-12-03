@@ -1,38 +1,30 @@
-// Reasons to come back that are not cash: the daily ladder (cosmetics and unlocks, one step per day
-// visited, never lost), the port fund (earned only on the daily ship, capped per day, spent on
+// The crane's extras: the crane shop (paints, lamps, the gold cab plate, Berth B — bought with
+// shift earnings, kept for good), the port fund (earned only on the daily ship, capped per day, spent on
 // things money cannot buy) and the story file (every episode box unlocks a crane perk, read or not).
+// (The old daily login ladder is gone: the daily challenge and the weekly series are the reasons to
+// come back; what the ladder gave away is in the shop, and whatever a player already won stays theirs.)
 // Pure data + rules: no DOM, no three.js (unit-tested in Node).
 
-/** The daily ladder: the reward for the n-th day visited. Days in between show the next step. */
-export const DAILY_LADDER = [
-  { day: 2, id: 'paint_dawn', kind: 'paint', paint: 'dawn', name: 'Dawn Orange paint', icon: 'paint' },
-  { day: 3, id: 'lamp_led', kind: 'lamp', lamp: 'led', name: 'LED floodlight', icon: 'eye' },
-  { day: 4, id: 'paint_rust', kind: 'paint', paint: 'rust', name: 'Rust Red paint', icon: 'paint' },
-  { day: 5, id: 'paint_ice', kind: 'paint', paint: 'ice', name: 'Ice Blue paint', icon: 'paint' },
-  { day: 6, id: 'lamp_green', kind: 'lamp', lamp: 'green', name: 'Green beacon lamp', icon: 'eye' },
-  { day: 7, id: 'rig_owl', kind: 'rig', paint: 'owl', lamp: 'cyan', name: 'Night Owl rig', icon: 'moon' },
-  { day: 10, id: 'plate_gold', kind: 'plate', name: 'Gold cab plate', icon: 'badge' },
-  { day: 14, id: 'berth_b', kind: 'berth', name: 'Berth B: bigger ships, +25% pay', icon: 'anchor' },
+/** The crane shop: cosmetics and Berth B for cash (a money sink beside the upgrades). */
+export const CRANE_SHOP = [
+  { id: 'paint_dawn', kind: 'paint', paint: 'dawn', name: 'Dawn Orange paint', icon: 'paint', price: 600 },
+  { id: 'lamp_led', kind: 'lamp', lamp: 'led', name: 'LED floodlight', icon: 'eye', price: 900 },
+  { id: 'paint_rust', kind: 'paint', paint: 'rust', name: 'Rust Red paint', icon: 'paint', price: 1200 },
+  { id: 'paint_ice', kind: 'paint', paint: 'ice', name: 'Ice Blue paint', icon: 'paint', price: 1500 },
+  { id: 'lamp_green', kind: 'lamp', lamp: 'green', name: 'Green beacon lamp', icon: 'eye', price: 1800 },
+  { id: 'rig_owl', kind: 'rig', paint: 'owl', lamp: 'cyan', name: 'Night Owl rig', icon: 'moon', price: 2600 },
+  { id: 'plate_gold', kind: 'plate', name: 'Gold cab plate', icon: 'badge', price: 3500 },
+  { id: 'berth_b', kind: 'berth', name: 'Berth B: bigger ships, +25% pay', icon: 'anchor', price: 6000 },
 ];
 
-/** The ladder step reached exactly on `day` (or null), and the next one still ahead. */
-export function ladderAt(day) {
-  return {
-    now: DAILY_LADDER.find((r) => r.day === day) || null,
-    next: DAILY_LADDER.find((r) => r.day > day) || null,
-  };
-}
-
-/** Grant every ladder step up to `day` (idempotent; a skipped grant is caught up). Returns the new ones. */
-export function claimLadder(data, day) {
+/** Buy a shop item with cash. Returns the item when bought, null when not (owned, or too dear). */
+export function buyFromShop(data, id) {
+  const it = CRANE_SHOP.find((x) => x.id === id);
   const u = (data.unlocks = data.unlocks || {});
-  const got = [];
-  for (const r of DAILY_LADDER) {
-    if (r.day > day || u[r.id]) continue;
-    u[r.id] = true;
-    got.push(r);
-  }
-  return got;
+  if (!it || u[id] || (data.money || 0) < it.price) return null;
+  data.money -= it.price;
+  u[id] = true;
+  return it;
 }
 
 /** Port fund: only the daily ship pays it, at most FUND_CAP a calendar day. */

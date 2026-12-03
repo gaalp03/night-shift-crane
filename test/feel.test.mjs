@@ -110,3 +110,82 @@ test('COUNTERED: one-finger auto-steer under a swinging load pays nothing; only 
   assert.equal(r.manual, 1, 'the player’s own counter-steer still does');
   assert.deepEqual(page.errors, []);
 });
+
+test('lowering slowly or in taps: the box never runs ahead of the drum and jerks on the cable; the stop is a small give, not a bounce', { skip, timeout: 300000 }, async () => {
+  const page = await game.open({ width: 800, height: 450 });
+  try {
+    await freshRun(page, 21);
+    await injectDriver(page);
+    const r = await page.evaluate(() => {
+      const N = window.__nsc;
+      const s = Q.s();
+      const rig = s.rig;
+      N.app.warming = true;
+      const res = {};
+      for (const [name, pat] of [['slow', () => -0.45], ['taps', (t) => (Math.floor(t * 2) % 2 ? 0 : -1)]]) {
+        Q.hoistTo(12);
+        N.sim(2);
+        let jerks = 0;
+        let prev = rig.sprVel.y;
+        for (let i = 0; i < 150; i++) {
+          N.input.touch.hoist = pat(i / 60);
+          N.sim(1 / 60);
+          // a jerk: the load's downward speed cut by more than 0.25 m/s in one step while the drum still pays out
+          if (rig.vr > 0.3 && rig.sprVel.y - prev > 0.25) jerks++;
+          prev = rig.sprVel.y;
+        }
+        N.input.touch.hoist = 0;
+        let up = 0;
+        for (let i = 0; i < 90; i++) {
+          N.sim(1 / 60);
+          up = Math.max(up, rig.sprVel.y);
+        }
+        res[name] = { jerks, rebound: up };
+      }
+      return res;
+    });
+    for (const k of ['slow', 'taps']) {
+      assert.ok(r[k].jerks <= 1, `${k}: no stop-start jerks on the cable (${r[k].jerks})`);
+      assert.ok(r[k].rebound < 0.6, `${k}: the stop gives a little, no bounce back up (${r[k].rebound.toFixed(2)} m/s)`);
+    }
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('one finger: the crane steering itself to the finger never pays COUNTERED nor chimes STEADY, and no COUNTER coaching', { skip, timeout: 300000 }, async () => {
+  const page = await game.open({ device: 'Pixel 5' });
+  try {
+    await page.evaluate(() => (window.__nsc.save.data.settings.controls = 'onefinger'));
+    await freshRun(page, 21);
+    await page.evaluate(() => window.__nsc.app.setTouchMode(true, true));
+    await injectDriver(page);
+    const r = await page.evaluate(() => {
+      const N = window.__nsc;
+      const s = Q.s();
+      N.app.warming = true;
+      const ev = { countered: 0, steady: 0, coachCounter: 0 };
+      s.on('countered', () => ev.countered++);
+      s.on('steady', () => ev.steady++);
+      s.level.gusts = true;
+      s._gustT = 2;
+      for (let k = 0; k < 12; k++) {
+        const x = k % 2 ? 6 : -4;
+        s.setTarget(x, (k % 3) * 3 - 3, true);
+        N.sim(1.2);
+        s.setTarget(x, (k % 3) * 3 - 3, false);
+        for (let i = 0; i < 8; i++) {
+          N.sim(0.5);
+          if (/COUNTER/.test(document.getElementById('coach').textContent)) ev.coachCounter++;
+        }
+      }
+      return { ev, scheme: N.app.coach.scheme() };
+    });
+    assert.equal(r.scheme, 'touch');
+    assert.deepEqual(r.ev, { countered: 0, steady: 0, coachCounter: 0 });
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.context().close();
+  }
+});

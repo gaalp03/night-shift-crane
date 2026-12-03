@@ -1,30 +1,22 @@
-// Reasons to return (Node, no browser): the daily ladder, the port fund cap, the fund shop, story
+// The crane's extras (Node, no browser): the crane shop (the old ladder's cosmetics, for cash), the port fund cap, the fund shop, story
 // perks, and which ships are storm ships.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DAILY_LADDER, ladderAt, claimLadder, awardFund, FUND_CAP, buyWithFund, FUND_SHOP, unlockEpisodePerk, EPISODE_PERKS, applyPerks } from '../src/game/rewards.js';
+import { CRANE_SHOP, buyFromShop, awardFund, FUND_CAP, buyWithFund, FUND_SHOP, unlockEpisodePerk, EPISODE_PERKS, applyPerks } from '../src/game/rewards.js';
 import { endlessShip, isStormShip, upgradeMods, STORM_EVERY } from '../src/game/levels.js';
 
-test('daily ladder: day 2 paint, day 7 rig, day 14 berth; each step once, a skipped one caught up; no cash anywhere', () => {
-  assert.equal(ladderAt(2).now.id, 'paint_dawn');
-  assert.equal(ladderAt(7).now.id, 'rig_owl');
-  assert.equal(ladderAt(14).now.id, 'berth_b');
-  for (let d = 2; d <= 7; d++) assert.ok(ladderAt(d).now, `the first week pays every day (day ${d})`);
-  assert.equal(ladderAt(8).now, null);
-  assert.equal(ladderAt(8).next.day, 10, 'between steps: the next one is named');
-  for (const r of DAILY_LADDER) assert.ok(!('cash' in r) && !('money' in r), 'cosmetics and unlocks only: ' + r.id);
-  const d = {};
-  assert.deepEqual(claimLadder(d, 1), []);
-  assert.deepEqual(
-    claimLadder(d, 2).map((r) => r.id),
-    ['paint_dawn']
-  );
-  assert.deepEqual(claimLadder(d, 2), [], 'once');
-  // (a returning player who skipped the app for a while still gets every step they passed)
-  assert.deepEqual(
-    claimLadder(d, 7).map((r) => r.id),
-    ['lamp_led', 'paint_rust', 'paint_ice', 'lamp_green', 'rig_owl']
-  );
+test('crane shop: the old ladder’s paints, lamps, gold plate and Berth B, for cash; bought once, never below zero', () => {
+  for (const id of ['paint_dawn', 'lamp_led', 'paint_rust', 'paint_ice', 'lamp_green', 'rig_owl', 'plate_gold', 'berth_b']) assert.ok(CRANE_SHOP.find((x) => x.id === id && x.price > 0), id + ' for sale');
+  const d = { money: 700 };
+  assert.equal(buyFromShop(d, 'lamp_led'), null, 'too dear');
+  assert.equal(d.money, 700);
+  assert.equal(buyFromShop(d, 'paint_dawn').paint, 'dawn');
+  assert.equal(d.money, 100);
+  assert.ok(d.unlocks.paint_dawn);
+  d.money = 1e6;
+  assert.equal(buyFromShop(d, 'paint_dawn'), null, 'once');
+  assert.ok(buyFromShop(d, 'berth_b'));
+  assert.ok(applyPerks({ tolMul: 1, swayMul: 1, timeMul: 1, hoist: 1 }, d.unlocks, 'B').berthB, 'Berth B works once bought');
 });
 
 test('port fund: only from the daily ship, capped per calendar day; spent on things money cannot buy', () => {

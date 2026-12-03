@@ -105,7 +105,8 @@ class Input {
       if (p.buttons[13] && p.buttons[13].pressed) this.pad.z = 1;
       if (p.buttons[14] && p.buttons[14].pressed) this.pad.x = -1;
       if (p.buttons[15] && p.buttons[15].pressed) this.pad.x = 1;
-      const map = { 0: 'lock', 2: 'lock', 3: 'camera', 9: 'pause', 1: 'horn', 8: 'camera' };
+      // A / X grab or drop, Y / View the camera, B the horn, Start pause, RB / LB a card's buttons
+      const map = { 0: 'lock', 2: 'lock', 3: 'camera', 9: 'pause', 1: 'horn', 8: 'camera', 5: 'cardMain', 4: 'cardAlt' };
       for (const idx in map) {
         const b = p.buttons[idx];
         const down = !!(b && b.pressed);

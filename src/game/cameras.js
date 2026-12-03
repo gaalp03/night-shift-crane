@@ -16,7 +16,7 @@ const _il = new THREE.Vector3();
 export class CameraRig {
   constructor(camera) {
     this.camera = camera;
-    this.mode = 'chase'; // chase | cab | cine | menu | free
+    this.mode = 'chase'; // chase | cab (glass floor) | seat (in the cab's seat) | cine | menu | free
     this.focus = new THREE.Vector3(0, 8, 0);
     this.pos = new THREE.Vector3(-6, 20, 34);
     this.look = new THREE.Vector3(0, 8, 0);
@@ -162,6 +162,23 @@ export class CameraRig {
     return { pos: _p, look: _l, up: _f.set(0, 0, -1), fov };
   }
 
+  /**
+   * The operator's seat: in the cab hung on the far side of the trolley (crane.js cabLocal), just
+   * behind the front glass, looking out of the window and down the falls at the hook.
+   */
+  _seat(dt, ctx) {
+    const rig = ctx.rig;
+    // (leaning forward against the front glass, so the cab's own floor stays out of the view)
+    _p.set(rig.x, DIM.RAIL_Y - 3.3, rig.z - 5.4 + 1.31);
+    // (the eye looks down past the hook to what is under it — the box on the truck, the slot on the
+    // ship — so the load hangs in the top of the window and its target is in view below it)
+    const gy = ctx.groundY != null ? ctx.groundY : DIM.QUAY_Y;
+    _l.set(rig.sprPos.x * 0.9 + rig.x * 0.1, lerp(gy, rig.sprPos.y, 0.22), rig.sprPos.z + 3.2);
+    this.focus.copy(_l);
+    const aspect = this.camera.aspect;
+    return { pos: _p, look: _l, up: UP, fov: aspect < 1 ? 78 : 58 };
+  }
+
   _menu(dt) {
     this.menuAngle += dt * 0.035;
     const a = this.menuAngle;
@@ -194,6 +211,7 @@ export class CameraRig {
         } else if (s.onCut) s.onCut(s.i, s.list[s.i]);
       }
     } else if (this.mode === 'cab' && ctx && ctx.rig) pose = this._cab(dt, ctx);
+    else if (this.mode === 'seat' && ctx && ctx.rig) pose = this._seat(dt, ctx);
     else if (this.mode === 'chase' && ctx && ctx.rig) {
       pose = this._chase(dt, ctx);
       if (this.introDur) pose = this._intro(dt, ctx, { pos: pose.pos, look: pose.look, up: pose.up, fov: pose.fov });

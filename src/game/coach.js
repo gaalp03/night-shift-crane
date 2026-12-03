@@ -168,7 +168,9 @@ export class Coach {
     this._track(this.scheme());
     // a gust has swung the load out: drive the trolley towards it (the ghost hand shows the counter-swing)
     const ct = this.counter;
-    if (ct) {
+    // (one finger or the mouse: the crane steers itself, there is nothing to counter by hand)
+    if (ct && (this.scheme() === 'touch' || this.scheme() === 'mouse')) this.counter = null;
+    else if (ct) {
       const rig = s.rig;
       if (!rig.carry || s.elapsed > ct.until) this.counter = null;
       else {
