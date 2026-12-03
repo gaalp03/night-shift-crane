@@ -635,7 +635,7 @@ async function runIntro(level, s, opts = {}) {
     app.hud.setMoney(save.data.money, app.canUpgrade());
   }
   // the job, from second zero: what to load and how long there is
-  showJobLine(s, level, level.rushHour ? 'RUSH HOUR' : nightTag());
+  showJobLine(s, level, level.rushHour ? 'RUSH HOUR' : level.endless && nightMod(save.data.night || 1) ? nightTag() : undefined);
   app._shipMoney0 = save.data.money;
   if (level.endless && !level.rushHour) startNight(s);
   if (level.feature && !(save.data.shifts[level.id] || {}).stars) {
