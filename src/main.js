@@ -1322,7 +1322,7 @@ function showShiftReport(s, e, cash, rep) {
     rep.medal ? h('div.nightmedal.m-' + rep.medal.id, { html: `<i class="medal m-${rep.medal.id}">★</i><b>${rep.medal.name}</b><span>${rep.medal.text}</span>` }) : null,
     rep.special ? h('div.specialline', { html: icon(rep.special.mod.icon) + `<span>${rep.special.night === rep.night + 1 ? 'NEXT NIGHT' : 'NIGHT ' + rep.special.night}: <b>${rep.special.mod.name}</b> · ×${rep.special.mod.pay} pay</span>` }) : null,
     h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') }),
-    rep.offers ? null : h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
+    h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
     dailyRow(),
     h('div.tomorrowline', { html: `${icon('gift')}<span>TOMORROW · ${tw}</span>` }),
     rep.next && rep.next.length ? h('div.nextnight', { html: icon('star') + `<span>Next night: <b>${sayWrinkles(rep.next)}</b></span>` }) : null,

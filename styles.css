@@ -5790,6 +5790,7 @@ body.finalrush .timer.plate {
 }
 /* the 06:00 report on a short phone: the contracts take the room of the port goal and the wrinkle line */
 @media (max-height: 700px) and (orientation: portrait) {
+  .shiftcard .teaser,
   .shiftcard .nextgoal,
   .shiftcard .nextnight {
     display: none;
@@ -5819,6 +5820,7 @@ body.finalrush .timer.plate {
 }
 /* the 06:00 report on a short landscape screen: the numbers, the contracts, the medal and the buttons */
 @media (max-height: 450px) {
+  .shiftcard .teaser,
   .shiftcard .nextgoal,
   .shiftcard .nextnight,
   .shiftcard .tomorrowline {

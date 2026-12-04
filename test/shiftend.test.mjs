@@ -184,6 +184,7 @@ test('the best night: tonight’s takings race it on the plate, a banner when it
     N.app.warming = false;
     d.stats.bestNight = 500;
     d.money = 0; // (no upgrade within reach: the record is the line to show)
+    d.contract = null; // (nor a night contract, which would come first)
     if (!N.app.nightStart || N.app.nightStart.s !== s) N.app.nightStart = { s, ships: 0, placed: 0, perfect: 0, earned: d.stats.earned || 0 };
     N.app.nightStart.earned = d.stats.earned || 0;
     N.sim(0.2);
