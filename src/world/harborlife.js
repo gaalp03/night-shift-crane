@@ -163,12 +163,15 @@ function seabirdGeometry() {
       const y = p.getY(i);
       const z = p.getZ(i);
       if (y > 0.045 && z > -0.36 && z < 0.2 && col.getX(i) > 0.9) col.setXYZ(i, 0.7, 0.73, 0.78);
+      // the belly and under the tail in shadow
+      else if (y < -0.03 && col.getX(i) > 0.9) col.setXYZ(i, 0.72, 0.73, 0.76);
     }
   }
   // wings: cambered surfaces built from chord sections (leading edge, the arch, trailing edge), grey
   // on top and white beneath, root at x = 0 (the shoulder) spanning +x; the left one is mirrored
   const M = [0.6, 0.64, 0.7]; // mantle grey
-  const Wt = [0.95, 0.95, 0.94];
+  const Wt = [0.88, 0.88, 0.87]; // (the white trailing edge on top)
+  const U = [0.66, 0.68, 0.72]; // the underside, in shadow from the port lights above
   const K = [0.1, 0.1, 0.11]; // black tips
   const surface = (secs, topCol, botCol) => {
     // secs: [x, zLE, zTE, camber, dy] spanwise; each becomes LE / 35 % arch / TE
@@ -203,7 +206,7 @@ function seabirdGeometry() {
     return g;
   };
   const top = () => () => M;
-  const under = () => () => Wt;
+  const under = () => () => U;
   // inner wing: shoulder to wrist (0.44 m), broad, arched, a white trailing edge
   const inner = build(
     surface(
@@ -225,7 +228,7 @@ function seabirdGeometry() {
     [0.46, -0.12, -0.27, 0.008, -0.02],
   ];
   const tipCol = (v) => (v[0] > 0.3 ? K : v[0] > 0.24 ? [0.35, 0.36, 0.38] : M);
-  const outerS = surface(outerSecs, () => tipCol, () => (v) => (v[0] > 0.3 ? [0.22, 0.22, 0.24] : Wt));
+  const outerS = surface(outerSecs, () => tipCol, () => (v) => (v[0] > 0.3 ? [0.16, 0.16, 0.18] : U));
   const fingers = { pos: [], cols: [] };
   for (let k = 0; k < 4; k++) {
     const z0 = -0.12 - k * 0.045;
@@ -278,7 +281,7 @@ export class Seabirds {
     const geo = seabirdGeometry();
     this.geo = geo;
     // (a little self-light: at night they read as pale shapes catching the port's glow)
-    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2e2c28 });
+    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x1c1b19 });
     const im = (g) => {
       const m = new THREE.InstancedMesh(g, this.mat, count);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -472,16 +475,16 @@ export class Seabirds {
         b.pitch = damp(b.pitch, -0.25, 6, dt);
       }
       // wings: smooth beats with the outer panel lagging (the wrist flex), held in a shallow V gliding
-      b.flapAmp = damp(b.flapAmp, flapping ? 1 : 0, 5, dt);
-      b.flap += dt * (b.mode === 'land' || b.mode === 'takeoff' ? 4.2 : 3.1) * Math.PI * 2 * Math.max(0.25, b.flapAmp);
+      b.flapAmp = damp(b.flapAmp, flapping ? 1 : 0, 3, dt);
+      b.flap += dt * (b.mode === 'land' || b.mode === 'takeoff' ? 3.6 : 2.6) * Math.PI * 2 * Math.max(0.25, b.flapAmp);
       // the beat is an arc, not a see-saw: a quick, full downstroke and an easier upstroke (the phase is
       // warped), the hand folding back and in on the way up; gliding, a shallow gull "M" that trembles
       const A = b.flapAmp;
       const ph = b.flap - 0.38 * Math.sin(b.flap);
       const upK = Math.max(0, Math.cos(ph)) * A;
       const tremble = Math.sin(t * 9.3 + i * 2.1) * 0.018 * (1 - A);
-      const beat = Math.sin(ph) * 0.62 * A + (0.13 + tremble) * (1 - A);
-      const flex = Math.sin(ph - 0.85) * 0.42 * A - (0.09 - tremble) * (1 - A);
+      const beat = Math.sin(ph) * 0.5 * A + (0.13 + tremble) * (1 - A);
+      const flex = Math.sin(ph - 0.85) * 0.32 * A - (0.09 - tremble) * (1 - A);
       const sweep = 0.5 * upK;
       const fold = 1 - 0.16 * upK;
       _bq.setFromEuler(_be.set(b.pitch, b.yaw, b.bank));

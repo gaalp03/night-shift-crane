@@ -1509,7 +1509,7 @@ function endSession() {
   save.flush();
   if (app._sessionEnded) return;
   app._sessionEnded = true;
-  analytics.track('session_end', { duration_s: Math.round(performance.now() / 1000), ships: app.session && app.session.stats ? app.session.stats.ships : 0, money: save.data.money });
+  analytics.track('session_end', { duration_s: Math.round(performance.now() / 1000), ships: app.session && app.session.stats ? app.session.stats.ships : 0, money: save.data.money, ship1: save.data.flags.played ? 1 : 0 });
 }
 
 // ====================================================================== goals (always one in view)
@@ -1802,6 +1802,7 @@ function bindSession(s) {
     }
     // the very first ship: now the game can introduce itself
     if (!save.data.flags.played) {
+      analytics.track('first_ship_done', { complete: e.complete ? 1 : 0, placed: e.placed, quota: e.quota, sec: Math.round(performance.now() / 1000) });
       save.data.flags.played = true;
       save.commit();
       app.after(3.2, () => {
@@ -2697,8 +2698,10 @@ async function boot() {
     try {
       performance.mark('nsc-first-frame');
     } catch (e) {}
-    analytics.trackOnce('game_loaded', { ms: Math.round(window.__nscFirstFrame), first: first ? 1 : 0, day: returnDay });
-    if (!first && returnDay > 0) analytics.trackOnce('return_day_' + returnDay, { day: returnDay });
+    // (ship1: has this player ever finished a ship — the D1 split that matters most)
+    const ship1 = save.data.flags.played ? 1 : 0;
+    analytics.trackOnce('game_loaded', { ms: Math.round(window.__nscFirstFrame), first: first ? 1 : 0, day: returnDay, ship1 });
+    if (!first && returnDay > 0) analytics.trackOnce('return_day_' + returnDay, { day: returnDay, ship1 });
   });
   if (!app.touchMode && !save.data.flags.keysIntro) setTimeout(showKeysIntro, 600);
   if (!first && (idle || login)) setTimeout(() => showWelcomeStrip(idle, login), 1500);

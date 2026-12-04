@@ -139,13 +139,16 @@ test('seabirds: a real body, head and two-part wings that beat and fold; smooth 
       const c = g.attributes.color;
       let upGrey = 0;
       let downWhite = 0;
+      let paper = 0;
       let black = 0;
       for (let i = 0; i < n.count; i++) {
         if (n.getY(i) > 0.5 && c.getX(i) < 0.75) upGrey++;
-        if (n.getY(i) < -0.5 && c.getX(i) > 0.9) downWhite++;
+        // (pale grey beneath, in shadow: never the paper-white of a cut-out)
+        if (n.getY(i) < -0.5 && c.getX(i) > 0.55 && c.getX(i) < 0.8) downWhite++;
+        if (n.getY(i) < -0.5 && c.getX(i) > 0.85) paper++;
         if (c.getX(i) < 0.15) black++;
       }
-      return { n: n.count, upGrey, downWhite, black };
+      return { n: n.count, upGrey, downWhite, black, paper };
     };
     geo.inner = layers(B.inR.geometry);
     geo.outer = layers(B.outR.geometry);
@@ -243,7 +246,7 @@ test('seabirds: a real body, head and two-part wings that beat and fold; smooth 
   assert.ok(r.geo.bodySize[1] > 0.15 && r.geo.bodySize[2] > 0.6, 'body has depth and length: ' + r.geo.bodySize.map((v) => v.toFixed(2)));
   assert.ok(r.geo.wing[0] > 0.35 && r.geo.tip[0] > 0.25, 'inner wing and wing tip are separate panels');
   assert.ok(r.swing > 0.4, `the wings beat (swing ${r.swing.toFixed(2)} rad)`);
-  assert.ok(r.geo.inner.n >= 30 && r.geo.inner.upGrey > 6 && r.geo.inner.downWhite > 6, 'a cambered wing, grey above, white below: ' + JSON.stringify(r.geo.inner));
+  assert.ok(r.geo.inner.n >= 30 && r.geo.inner.upGrey > 6 && r.geo.inner.downWhite > 6 && r.geo.inner.paper === 0, 'a cambered wing, grey above, pale and shaded below: ' + JSON.stringify(r.geo.inner));
   assert.ok(r.geo.outer.n >= 40 && r.geo.outer.black >= 12, 'a swept hand with black finger primaries: ' + JSON.stringify(r.geo.outer));
   assert.ok(r.beat.down > 0 && r.beat.down < r.beat.up * 0.85, `a quick downstroke, an easier upstroke (frames down ${r.beat.down} / up ${r.beat.up})`);
   assert.ok(r.beat.glide > 0.3, `glide phases on still wings (${(r.beat.glide * 100).toFixed(0)} % of soaring)`);

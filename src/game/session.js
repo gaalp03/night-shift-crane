@@ -41,6 +41,8 @@ const CLANGS = ['CLANG!', 'BONG!', 'KLONK!', 'WHAM!', 'CRUNCH!'];
 // snap assist: engage radius (m, at full strength), height above the slot it engages from (m) and how
 // close it must be over the slot before it lowers
 const SNAP = { radius: 2.6, height: 3.2, align: 0.32 };
+/** How far off its slot (m, across the deck) and how high above the deck the opening box may be let go and still land in it. */
+const OPENING_CATCH = { radius: 3.2, height: 4.5 };
 const _vs = new THREE.Vector3();
 // keyboard (digital) steering: trolley / gantry acceleration and braking x this — a tap moves the crane
 // a useful step and it stops where the key is let go
@@ -926,6 +928,24 @@ export class Session extends Emitter {
     return null;
   }
 
+  /**
+   * The opening box's wide catch: released within OPENING_CATCH of the slot it hung over (and not far
+   * above it), it is set down in that slot — the first thing a new operator does always lands.
+   */
+  _openingSeat(c) {
+    const pc = this._prehookCell;
+    if (!pc || c !== this.prehooked || c.scored || this.phase !== 'play') return null;
+    const ship = this.ship;
+    if (ship.height(pc.r, pc.b) !== 0) return null;
+    const bottom = this.rig.bottomWorld(_v);
+    const l = ship.worldToLocal(bottom, _v2);
+    const cell = ship.cellLocal(pc.r, pc.b, 0);
+    const d = Math.hypot(l.x - cell.x, l.z - cell.z);
+    const gap = l.y - (DIM.DECK_Y + 0.12);
+    if (d > OPENING_CATCH.radius || gap > OPENING_CATCH.height) return null;
+    return { kind: 'ship', r: pc.r, b: pc.b, t: 0, dx: 0, dz: 0, gap: 0, err: 0, problem: this._ruleProblem(c, pc.r, pc.b), zoneOk: true, seated: true, valid: true, grade: 'perfect' };
+  }
+
   _findSeat() {
     const rig = this.rig;
     const cargo = rig.carry;
@@ -1174,6 +1194,15 @@ export class Session extends Emitter {
     const rig = this.rig;
     const c = rig.carry;
     if (!c) return;
+    // the night's very first box (it hung over its slot): let go anywhere near and it finds the slot
+    const opening = this._openingSeat(c);
+    if (opening) {
+      rig.detach();
+      audio.play('unlock', { pos: rig.sprPos });
+      this._lockToShip(c, opening, { dropped: false, touchDv: 0 });
+      this.emit('release', c);
+      return;
+    }
     const seat = this._findSeat();
     // (only a contact in the last moment says how hard the box is sitting down)
     const soft = this.simT - this.touch.t > 0.05 ? 0 : this.touch.dv;
