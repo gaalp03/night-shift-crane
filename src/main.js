@@ -35,7 +35,7 @@ import { Radio } from './ui/radio.js';
 import { DeepLight } from './world/deep.js';
 import { WetShine } from './world/shine.js';
 import { Tug, Seabirds } from './world/harborlife.js';
-import { NOVELTIES, newOn, LIVERIES, liveryFor, nextWrinkles, sayWrinkles, addFeature, nightMod, applyNight, RUSH, rushMedal, rushShip, nightMedal } from './game/variety.js';
+import { NOVELTIES, newOn, LIVERIES, liveryFor, nextWrinkles, sayWrinkles, addFeature, nightMod, applyNight, RUSH, rushMedal, rushShip, nightMedal, FIRE, contractsFor, contractProgress, dailyRushSeed, recordDailyRush } from './game/variety.js';
 import { weekly, weeklyBump, WEEKLY_PRIZE, WEEKLY_CASH } from './game/weekly.js';
 import { BLACK_ORDER, CLIFFHANGERS, episodeFor, SHIFT_OPEN, SHIFT_BEATS, CHECK_INTRO, LONG_INTRO, BLACK_BOXES, BLACKOUT, SMUGGLE_FOUND, epilogue, OPENING_CALL, OPENING_NOTED, NIGHT_TEASERS } from './game/story.js';
 
@@ -225,10 +225,18 @@ const app = {
     return beginRun(def, { seed, first: first === true, boot });
   },
   /** Rush Hour: three minutes, quick three-box ships, a medal at the end. */
-  startRush() {
-    const seed = Math.floor(Math.random() * 1e9);
-    analytics.track('rush_start', { best: (save.data.rush && save.data.rush.best) || 0 });
-    return beginRun(rushShip(endlessShip(2, seed)), { seed });
+  startRush(daily = false) {
+    const key = utcDayKey();
+    const seed = daily ? dailyRushSeed(key) : Math.floor(Math.random() * 1e9);
+    const def = rushShip(endlessShip(2, seed));
+    if (daily) def.dailyRush = key;
+    analytics.track('rush_start', { daily: daily ? 1 : 0, best: (save.data.rush && save.data.rush.best) || 0 });
+    return beginRun(def, { seed });
+  },
+  /** Today's Daily Rush: { best, runs, streak } (zeros before the first run today). */
+  dailyRushToday() {
+    const R = save.data.dailyRush;
+    return R && R.date === utcDayKey() ? R : { best: 0, runs: 0, streak: 0 };
   },
   /** Rush Hour opens once the first few ships are behind you. */
   rushUnlocked() {
@@ -236,7 +244,7 @@ const app = {
   },
   retry() {
     if (!app.level) return app.gotoTitle();
-    if (app.level.rushHour) return app.startRush();
+    if (app.level.rushHour) return app.startRush(!!app.level.dailyRush);
     if (app.level.endless) return app.startEndless();
     return beginRun(app.level);
   },
@@ -329,6 +337,8 @@ function teardownRun() {
   app.juice.clear();
   app.juice.letterbox(false);
   showHud(false);
+  document.body.classList.remove('onfire', 'finalrush');
+  if (app.crane && app.crane.setFire) app.crane.setFire(false);
 }
 
 /** First light (the end of the last shift), or back to night. */
@@ -607,8 +617,9 @@ async function runIntro(level, s, opts = {}) {
     app.cams.setMode(save.data.settings.cabDefault ? 'cab' : 'chase', 1.2);
     const mod = level.endless && !level.rushHour ? nightMod(save.data.night || 1) : null;
     const rb = (save.data.rush && save.data.rush.best) || 0;
-    const t1 = level.rushHour ? 'RUSH HOUR' : mod ? mod.name : level.endless ? 'CLOCKED IN' : level.daily ? 'TONIGHT’S SHIFT' : `SHIFT ${String(level.n).padStart(2, '0')}`;
-    const t2 = level.rushHour ? `3 minutes · full ship +${RUSH.bonus}s${rb ? ' · best ' + fmtNum(rb) : ''}` : mod ? `Night ${save.data.night || 1} · ${mod.line} · ×${mod.pay} pay` : level.endless ? s.ship.name : level.daily ? level.twists.map((t) => t.name).join(' · ') : `${level.name} · ${level.clock}`;
+    const dr = level.dailyRush ? app.dailyRushToday() : null;
+    const t1 = level.rushHour ? (dr ? 'DAILY RUSH' : 'RUSH HOUR') : mod ? mod.name : level.endless ? 'CLOCKED IN' : level.daily ? 'TONIGHT’S SHIFT' : `SHIFT ${String(level.n).padStart(2, '0')}`;
+    const t2 = dr ? `Same ships for everyone today${dr.best ? ' · best today ' + fmtNum(dr.best) : ''}` : level.rushHour ? `3 minutes · full ship +${RUSH.bonus}s${rb ? ' · best ' + fmtNum(rb) : ''}` : mod ? `Night ${save.data.night || 1} · ${mod.line} · ×${mod.pay} pay` : level.endless ? s.ship.name : level.daily ? level.twists.map((t) => t.name).join(' · ') : `${level.name} · ${level.clock}`;
     j.banner(t1, t2, 2000);
     audio.play('sax_start', { vol: 0.8, delay: 0.15 });
     // (on a fresh page load the player is at the controls at once; the camera settles while they play)
@@ -635,7 +646,7 @@ async function runIntro(level, s, opts = {}) {
     app.hud.setMoney(save.data.money, app.canUpgrade());
   }
   // the job, from second zero: what to load and how long there is
-  showJobLine(s, level, level.rushHour ? 'RUSH HOUR' : level.endless && nightMod(save.data.night || 1) ? nightTag() : undefined);
+  showJobLine(s, level, level.rushHour ? (level.dailyRush ? 'DAILY RUSH' : 'RUSH HOUR') : level.endless && nightMod(save.data.night || 1) ? nightTag() : undefined);
   app._shipMoney0 = save.data.money;
   if (level.endless && !level.rushHour) startNight(s);
   if (level.feature && !(save.data.shifts[level.id] || {}).stars) {
@@ -967,7 +978,79 @@ function nightShips(s) {
 }
 
 function startNight(s) {
-  app.nightStart = { s, ships: s.stats.ships || 0, placed: s.stats.placed || 0, perfect: s.stats.perfect || 0, earned: save.data.stats.earned || 0, curve: [] };
+  app.nightStart = { s, ships: s.stats.ships || 0, placed: s.stats.placed || 0, perfect: s.stats.perfect || 0, earned: save.data.stats.earned || 0, curve: [], full: s.fullShips || 0, lost: s.stats.lost || 0, fires: s.stats.fires || 0, combo: 0 };
+  // a returning operator (night 2 on) always has a contract: the first offer, if none was picked
+  const d = save.data;
+  const night = d.night || 1;
+  if (night >= 2 && (!d.contract || d.contract.night !== night)) {
+    d.contract = { ...contractsFor(night)[0] };
+    save.commit();
+  }
+}
+
+/** Tonight's tally for contracts: { perfect, placed, full, combo, lost, fires }. */
+function nightTally(s) {
+  const ns = app.nightStart;
+  if (!ns || ns.s !== s) return null;
+  return {
+    perfect: (s.stats.perfect || 0) - ns.perfect,
+    placed: (s.stats.placed || 0) - ns.placed,
+    full: (s.fullShips || 0) - (ns.full || 0),
+    combo: ns.combo || 0,
+    lost: (s.stats.lost || 0) - (ns.lost || 0),
+    fires: (s.stats.fires || 0) - (ns.fires || 0),
+  };
+}
+
+/** Tonight's contract and its progress, or null. */
+function activeContract(s) {
+  const c = save.data.contract;
+  if (!c || c.night !== (save.data.night || 1) || !s || !s.endless || s.rushHour) return null;
+  const t = nightTally(s);
+  if (!t) return null;
+  return { c, p: contractProgress(c, t) };
+}
+
+/** A contract met pays at once (the "lose nothing" one at 06:00); one broken is said once. */
+function checkContract(s) {
+  const a = activeContract(s);
+  if (!a || a.c.done) return;
+  const { c, p } = a;
+  if (p.done) {
+    c.done = true;
+    save.data.stats.contracts = (save.data.stats.contracts || 0) + 1;
+    save.commit();
+    app.juice.banner('CONTRACT DONE', `${c.text} · +$${fmtNum(c.cash)}`, 2600);
+    audio.play('sting_levelup', { vol: 0.8 });
+    sdk.happytime();
+    earn(c.cash, null);
+    analytics.track('contract_done', { id: c.id, night: c.night });
+    liveAwards(s);
+  } else if (p.failed && !c.failed) {
+    c.failed = true;
+    save.commit();
+    app.juice.toast({ text: `Contract lost · ${c.text}`, kind: 'warn', key: 'contractlost', dur: 3200 });
+  }
+}
+
+/** Commendations are checked as you play (not only when a run ends): each new one is said once. */
+function liveAwards(s) {
+  if (!s || s.attract) return [];
+  const d = save.data;
+  const view = { ...d, stats: { ...d.stats, placed: (d.stats.placed || 0) + (s.stats.placed || 0), lost: (d.stats.lost || 0) + (s.stats.lost || 0), perfects: (d.stats.perfects || 0) + (s.stats.perfect || 0) } };
+  const res = { success: true, stats: s.stats, bestCombo: s.bestCombo || 0, ships: s.stats.ships || 0 };
+  const fresh = checkAwards(view, res, s.level);
+  if (!fresh.length) return fresh;
+  d.awards = view.awards;
+  save.commit();
+  fresh.forEach((a, i) =>
+    app.after(1.2 + i * 1.6, () => {
+      app.juice.toast({ text: `Commendation earned — ${a.name}`, kind: 'good', key: 'award' + a.id, dur: 4200 });
+      audio.play('sting_levelup', { vol: 0.7 });
+    }, s)
+  );
+  for (const a of fresh) analytics.track('award', { id: a.id });
+  return fresh;
 }
 
 /** Tonight's takings so far (0 outside a night). */
@@ -1060,6 +1143,19 @@ function endShift(s, e, cash) {
   const rep = { night: d.night || 1, ships: nightShips(s), placed: s.stats.placed - n0.placed, perfects: s.stats.perfect - n0.perfect, takings: Math.max(0, d.stats.earned - n0.earned) };
   d.night = rep.night + 1;
   d.stats.nights = (d.stats.nights || 0) + 1;
+  // tonight's contract: the one judged at 06:00 is settled now
+  const ct = d.contract && d.contract.night === rep.night ? d.contract : null;
+  if (ct && !ct.done && ct.end) {
+    const p = contractProgress(ct, nightTally(s) || { lost: 1 });
+    if (p && !p.failed) {
+      ct.done = true;
+      d.stats.contracts = (d.stats.contracts || 0) + 1;
+      d.money += ct.cash;
+      d.stats.earned += ct.cash;
+    }
+  }
+  rep.contract = ct ? { text: ct.text, done: !!ct.done, cash: ct.cash, icon: ct.icon } : null;
+  if (nightMod(rep.night) && nightMod(rep.night).id === 'storm') d.stats.stormNights = (d.stats.stormNights || 0) + 1;
   const prevBest = d.stats.bestNight || 0;
   rep.record = rep.takings > prevBest && rep.takings > 0;
   rep.best = Math.max(prevBest, rep.takings);
@@ -1075,6 +1171,10 @@ function endShift(s, e, cash) {
     analytics.track('night_medal', { medal: rep.medal.id, night: rep.night });
   }
   rep.special = nextSpecial(d.night);
+  // the next night's contract: three on offer, the first taken unless another is tapped
+  rep.offers = contractsFor(d.night);
+  d.contract = { ...rep.offers[0] };
+  liveAwards(s);
   save.checkpoint();
   // the next night's ship waits at sea while the report is up (a few seconds at most: never a wall)
   s.swapHold = 14;
@@ -1217,10 +1317,12 @@ function showShiftReport(s, e, cash, rep) {
     h('div.t1', { html: icon('moon') + `<span>06:00 · NIGHT ${rep.night} DONE</span>` }),
     h('div.sub', 'Pier Seven · the day crew takes over'),
     h('div.srows', { html: R('Ships worked', rep.ships) + R('Boxes placed', rep.placed) + R('Perfects', rep.perfects) + R('Takings', '$' + fmtNum(rep.takings)) + R(rep.record ? 'New best night' : 'Best night', '$' + fmtNum(rep.best || 0)) }),
+    rep.contract ? h('div.contractres' + (rep.contract.done ? '.ok' : ''), { html: icon(rep.contract.done ? 'check' : 'x') + `<span>Contract: ${rep.contract.text}</span><b>${rep.contract.done ? '+$' + fmtNum(rep.contract.cash) : 'missed'}</b>` }) : null,
+    contractPicker(rep.offers),
     rep.medal ? h('div.nightmedal.m-' + rep.medal.id, { html: `<i class="medal m-${rep.medal.id}">★</i><b>${rep.medal.name}</b><span>${rep.medal.text}</span>` }) : null,
     rep.special ? h('div.specialline', { html: icon(rep.special.mod.icon) + `<span>${rep.special.night === rep.night + 1 ? 'NEXT NIGHT' : 'NIGHT ' + rep.special.night}: <b>${rep.special.mod.name}</b> · ×${rep.special.mod.pay} pay</span>` }) : null,
     h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') }),
-    h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
+    rep.offers ? null : h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
     dailyRow(),
     h('div.tomorrowline', { html: `${icon('gift')}<span>TOMORROW · ${tw}</span>` }),
     rep.next && rep.next.length ? h('div.nextnight', { html: icon('star') + `<span>Next night: <b>${sayWrinkles(rep.next)}</b></span>` }) : null,
@@ -1263,6 +1365,25 @@ function showShiftReport(s, e, cash, rep) {
       close();
     }
   }, 250);
+}
+
+/** The next night's contract: three chips, the first one picked; a tap picks another (never a wall). */
+function contractPicker(offers) {
+  if (!offers || !offers.length) return null;
+  const chips = offers.map((o, i) =>
+    h('button.cchip' + (i === 0 ? '.on' : ''), {
+      title: o.text,
+      onclick: (ev) => {
+        save.data.contract = { ...o };
+        save.commit();
+        for (const b of ev.currentTarget.parentNode.children) b.classList.toggle('on', b === ev.currentTarget);
+        audio.play('ui_click');
+        analytics.track('contract_pick', { id: o.id, night: o.night });
+      },
+      html: icon(o.icon) + `<span>${o.text}</span><b>$${fmtNum(o.cash)}</b>`,
+    })
+  );
+  return h('div.contracts', h('div.chead', `NIGHT ${offers[0].night} CONTRACT · pick one`), h('div.chips', ...chips));
 }
 
 /** The daily challenge in one row: today's task, today's result or not yet, the streak and the countdown. */
@@ -1437,6 +1558,9 @@ function nextGoal(s) {
     const now = Math.max(0, (d.stats.earned || 0) - app.nightStart.earned);
     if (now < best) cands.push({ lbl: 'Record', text: `Best night $${fmtNum(now)}/$${fmtNum(best)}`, k: now / best, prio: 0.06 });
   }
+  // tonight's contract (until it is met or broken)
+  const ac = activeContract(s);
+  if (ac && !ac.c.done && !ac.c.failed) cands.push({ lbl: 'Contract', text: ac.c.key === 'clean' ? ac.c.text : `${ac.c.text} ${ac.p.v}/${ac.p.n}`, k: ac.p.k, prio: 0.12 });
   cands.sort((a, b) => b.k + b.prio - (a.k + a.prio));
   return cands[0];
 }
@@ -1460,7 +1584,21 @@ function checkNightRecord(s) {
 function rushGoals(s) {
   const score = Math.max(0, Math.round(s.score));
   const next = RUSH.medals.find((m) => score < m.at);
-  const best = (save.data.rush && save.data.rush.best) || 0;
+  // this run's score every five seconds (a new best keeps it as the ghost to race)
+  const T = app._rushTrace && app._rushTrace.s === s ? app._rushTrace : (app._rushTrace = { s, v: [] });
+  const i = Math.floor((s.rushElapsed || 0) / 5);
+  while (T.v.length <= i) T.v.push(score);
+  T.v[i] = score;
+  const dr = s.dailyRush ? app.dailyRushToday() : null;
+  const ghost = dr ? dr.trace : save.data.rush && save.data.rush.trace;
+  const best = dr ? dr.best || 0 : (save.data.rush && save.data.rush.best) || 0;
+  if (ghost && ghost.length && best) {
+    const g = ghost[Math.min(i, ghost.length - 1)];
+    const diff = score - g;
+    const a = next ? { lbl: 'Rush', text: `${next.name} at ${fmtNum(next.at)} · ${fmtNum(score)}`, k: score / next.at } : { lbl: 'Rush', text: `PLATINUM · ${fmtNum(score)}`, k: 1 };
+    app.hud.setGoals([a, { lbl: 'Ghost', text: diff >= 0 ? `+${fmtNum(diff)} ahead of ${dr ? 'today’s best' : 'your best'}` : `${fmtNum(-diff)} behind ${dr ? 'today’s best' : 'your best'}`, k: Math.min(1, score / best) }]);
+    return;
+  }
   const a = next ? { lbl: 'Rush', text: `${next.name} at ${fmtNum(next.at)} · ${fmtNum(score)}`, k: score / next.at } : { lbl: 'Rush', text: `PLATINUM · ${fmtNum(score)}`, k: 1 };
   const b = best ? { lbl: 'Best', text: score > best ? `New best · ${fmtNum(score)}` : `Best run ${fmtNum(best)}`, k: Math.min(1, score / best) } : { lbl: 'Best', text: 'First run: set the mark', k: 0 };
   app.hud.setGoals([a, b]);
@@ -1470,6 +1608,7 @@ function updateGoals(s) {
   if (s.rushHour && !s.attract) return rushGoals(s);
   if (!s.endless || s.attract) return;
   checkNightRecord(s);
+  checkContract(s);
   s.goalIdx = s.goalIdx || 0;
   let g = goalAt(s.goalIdx);
   const v = Math.min(g.n, g.val(s));
@@ -1779,6 +1918,36 @@ function bindSession(s) {
     introduce(s, e.def, e.n);
   });
   s.on('finish', (res) => onFinish(s, res));
+  // ON FIRE: a long clean combo; the lamp burns orange and every box pays a quarter more
+  s.on('fire', (e) => {
+    document.body.classList.toggle('onfire', !!e.on);
+    if (app.crane && app.crane.setFire) app.crane.setFire(!!e.on);
+    if (e.on) {
+      save.data.stats.fires = (save.data.stats.fires || 0) + 1;
+      save.commit();
+      j.burst({ text: 'ON FIRE', sub: `+${Math.round((FIRE.mul - 1) * 100)}% ON EVERY BOX`, kind: 'good', big: true });
+      audio.play('sax_combo', { vol: 0.9 });
+      buzz([20, 40, 20]);
+      analytics.track('on_fire', { combo: e.combo });
+    } else j.toast({ text: 'Fire out · the combo broke', kind: 'info', key: 'fireout', dur: 2200 });
+  });
+  s.on('finalRush', () => {
+    document.body.classList.add('finalrush');
+    j.banner('FINAL RUSH', `Last ${RUSH.final} seconds · every box ×2`, 1800);
+    audio.play('sting_levelup', { vol: 0.9 });
+    buzz([40, 30, 40]);
+  });
+  s.on('placed', (e) => {
+    const ns = app.nightStart;
+    if (ns && ns.s === s) ns.combo = Math.max(ns.combo || 0, s.combo || 0);
+    if (e.cargo && e.cargo.type === 'bullion' && e.grade === 'perfect' && !s.attract) {
+      save.data.stats.bullion = (save.data.stats.bullion || 0) + 1;
+      save.commit();
+    }
+  });
+  s.on('shipDone', () => {
+    if (!s.attract && !s.rushHour) liveAwards(s);
+  });
   // ---- the Pier Seven file
   s.on('truck', ({ cargo }) => {
     const ty = cargo && cargo.type;
@@ -1955,13 +2124,26 @@ async function finishRush(s, res) {
   const medal = rushMedal(score);
   const newBest = score > prev;
   R.runs = (R.runs || 0) + 1;
-  if (newBest) R.best = score;
+  const trace = app._rushTrace && app._rushTrace.s === s ? app._rushTrace.v.slice(0, 60) : null;
+  if (trace) trace.push(score);
+  if (newBest) {
+    R.best = score;
+    if (trace) R.trace = trace;
+  }
+  // the Daily Rush: today's best and the run of days
+  let daily = null;
+  if (s.dailyRush) {
+    daily = recordDailyRush(d, s.dailyRush, score, utcDayKey(new Date(Date.now() - 864e5)));
+    if (daily.newBest && trace) d.dailyRush.trace = trace;
+  }
   if (medal) R.medals[medal.id] = (R.medals[medal.id] || 0) + 1;
   d.stats.placed += res.stats.placed;
   d.stats.lost += res.stats.lost;
   d.stats.perfects += res.stats.perfect;
   d.stats.bestCombo = Math.max(d.stats.bestCombo || 0, res.bestCombo);
+  const fresh = checkAwards(d, res, s.level);
   save.checkpoint();
+  document.body.classList.remove('finalrush', 'onfire');
   analytics.track('rush_end', { score, medal: medal ? medal.id : '', best: newBest ? 1 : 0, ships: res.ships, why: res.reason });
   showHud(false);
   setCab(false, true);
@@ -1980,8 +2162,15 @@ async function finishRush(s, res) {
   audio.play('ui_open');
   app.radio.clear();
   const next = RUSH.medals.find((m) => score < m.at) || null;
-  app.screens.rushResult({ score, medal, best: R.best, prev, newBest, next, ships: res.ships, placed: res.stats.placed, perfect: res.stats.perfect, combo: res.bestCombo });
-  if (newBest || medal) sdk.happytime();
+  app.screens.rushResult({ score, medal, best: R.best, prev, newBest, next, ships: res.ships, placed: res.stats.placed, perfect: res.stats.perfect, combo: res.bestCombo, daily });
+  if (newBest || medal || (daily && daily.newBest)) sdk.happytime();
+  fresh.forEach((a, i) =>
+    setTimeout(() => {
+      if (app.mode !== 'results') return;
+      app.juice.toast({ text: `Commendation earned — ${a.name}`, kind: 'good', dur: 4200, silent: true });
+      audio.play('sting_levelup', { vol: 0.8 });
+    }, 1800 + i * 1500)
+  );
 }
 
 async function onFinish(s, res) {

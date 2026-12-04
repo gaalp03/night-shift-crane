@@ -5683,3 +5683,145 @@ body.gamepad #shipcard .acts .onemore::after {
   justify-content: center;
   padding: 0 1em 1em;
 }
+
+/* ---- 2.19: night contracts, ON FIRE, FINAL RUSH, Daily Rush */
+.shiftcard .contractres {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  margin-top: 0.4em;
+  font-size: 0.86em;
+  font-weight: 700;
+  color: var(--dim);
+}
+.shiftcard .contractres svg.ico {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+.shiftcard .contractres b {
+  margin-left: auto;
+}
+.shiftcard .contractres.ok b,
+.shiftcard .contractres.ok svg.ico {
+  color: #7ee08a;
+  fill: #7ee08a;
+}
+.shiftcard .contracts {
+  margin-top: 0.45em;
+}
+.shiftcard .contracts .chead {
+  font-size: 0.76em;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  text-align: center;
+  margin-bottom: 0.3em;
+}
+.shiftcard .contracts .chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35em;
+}
+.cchip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15em;
+  padding: 0.4em 0.3em;
+  border-radius: 0.6em;
+  border: 0.12em solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78em;
+  line-height: 1.15;
+  cursor: pointer;
+  min-width: 0;
+}
+.cchip span {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.cchip b {
+  color: #ffd25e;
+}
+.cchip svg.ico {
+  width: 1.2em;
+  height: 1.2em;
+  fill: #ffd070;
+}
+.cchip.on {
+  border-color: var(--amber);
+  background: rgba(255, 179, 71, 0.14);
+  box-shadow: 0 0 0.8em rgba(255, 179, 71, 0.25);
+}
+/* ON FIRE: the combo badge burns */
+body.onfire .hud-tr .combo.on {
+  color: #fff3e0;
+  background: linear-gradient(180deg, #ff9a3c, #e8461e);
+  box-shadow: 0 0 1.2em rgba(255, 110, 40, 0.7);
+  animation: firepulse 0.6s ease-in-out infinite alternate;
+}
+@keyframes firepulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+/* FINAL RUSH: the clock throbs red */
+body.finalrush .timer.plate {
+  color: #ff6a4a;
+  animation: firepulse 0.45s ease-in-out infinite alternate;
+}
+.btn.rushbtn.daily svg.ico {
+  fill: #7ee0ff;
+}
+.rushcard .dailyline {
+  color: #7ee0ff;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.onfire .hud-tr .combo.on,
+  body.finalrush .timer.plate {
+    animation: none;
+  }
+}
+/* the 06:00 report on a short phone: the contracts take the room of the port goal and the wrinkle line */
+@media (max-height: 700px) and (orientation: portrait) {
+  .shiftcard .nextgoal,
+  .shiftcard .nextnight {
+    display: none;
+  }
+}
+/* the Rush card on a short landscape screen: the score, the medals and one row of buttons */
+@media (max-height: 500px) {
+  .rushcard .rows,
+  .rushcard .medalrow {
+    display: none;
+  }
+  .rushcard .report-actions {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    width: auto;
+  }
+  .rushcard .report-actions .btn,
+  .rushcard .report-actions .btn.icon {
+    width: auto;
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 0.86em;
+    padding-left: 0.5em;
+    padding-right: 0.5em;
+    white-space: nowrap;
+  }
+}
+/* the 06:00 report on a short landscape screen: the numbers, the contracts, the medal and the buttons */
+@media (max-height: 450px) {
+  .shiftcard .nextgoal,
+  .shiftcard .nextnight,
+  .shiftcard .tomorrowline {
+    display: none;
+  }
+}

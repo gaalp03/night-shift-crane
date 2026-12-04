@@ -545,6 +545,17 @@ export class CraneView {
     this.lampId = id;
   }
 
+  /** ON FIRE: the work lamp burns orange for as long as the combo lasts (then back to the owned lamp). */
+  setFire(on) {
+    const w = this.workLight;
+    if (!w) return;
+    if (!on) return this.setLamp(this.lampId || 'sodium');
+    if (this._lampBase == null) this._lampBase = w.color.getHex();
+    w.color.setHex(0xff7a30);
+    const u = this.workCone && this.workCone.material && this.workCone.material.uniforms;
+    if (u && u.uColor) u.uColor.value.setHex(0xff7a30);
+  }
+
   /** The cab plate in gold (a daily-ladder reward). */
   setPlateGold(on) {
     this._plateGold = !!on;

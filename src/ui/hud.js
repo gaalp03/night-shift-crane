@@ -185,7 +185,7 @@ export class Hud {
     });
     this._set('combo', s.combo >= 2 ? s.combo : 0, (v) => {
       e.combo.classList.toggle('on', v >= 2);
-      if (v >= 2) e.combo.textContent = `COMBO x${s.mult.toFixed(1)}`;
+      if (v >= 2) e.combo.textContent = `${s.onFire ? "ON FIRE" : "COMBO"} x${s.mult.toFixed(1)}`;
     });
     // queue: parked truck first, then what is still to arrive
     const qk = s.waiting.map((c) => c.id).join(',') + '|' + s.next.length + '|' + (s.next[0] ? s.next[0].zone + s.next[0].type : '') + '|' + s.shipIndex;

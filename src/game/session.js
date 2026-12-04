@@ -6,7 +6,7 @@ const _va = new THREE.Vector3();
 const _iq = new THREE.Quaternion();
 const _it = new THREE.Vector3();
 import { DIM, TUNE, SCORE, ZONES } from '../config.js';
-import { goalProgress, GOALS as SHIP_GOALS, CASH as VCASH, RUSH } from './variety.js';
+import { goalProgress, GOALS as SHIP_GOALS, CASH as VCASH, RUSH, FIRE } from './variety.js';
 import { Phys, STEP, GROUPS } from './physics.js';
 import { Rig, MASS_UNIT } from './rig.js';
 import { Guides, zoneColor } from './guides.js';
@@ -59,6 +59,8 @@ export class Session extends Emitter {
     this.endless = !!level.endless;
     // Rush Hour: one clock for the whole run (three minutes, +RUSH.bonus s for every full ship)
     this.rushHour = !!level.rushHour;
+    this.dailyRush = level.dailyRush || null;
+    this.rushElapsed = 0;
     this.mods = upgradeMods(ctx.save.data.upgrades, ctx.save.data.rigSetup, ctx.save.data.unlocks, ctx.save.data.settings.berth);
     this.lockTol = TUNE.lockTol * this.mods.tolMul;
     this.phase = 'pre'; // pre | play | swap | over
@@ -217,6 +219,15 @@ export class Session extends Emitter {
     this._newTally();
     if (this.endless) this.time = this.timeTotal = this.rushHour ? RUSH.time : this.level.roundTime * this.mods.timeMul;
     this.emit('start');
+  }
+
+  /** Rush Hour: the time run, and the FINAL RUSH once the clock is down to its last seconds. */
+  _updateRush(dt) {
+    this.rushElapsed += dt;
+    if (!this._final && this.time <= RUSH.final && this.time > 0) {
+      this._final = true;
+      this.emit('finalRush', {});
+    }
   }
 
   /** This ship's own tally, for its goal (PERFECTs, best combo, zero-sway locks, anything lost or sloppy). */
@@ -529,6 +540,12 @@ export class Session extends Emitter {
       this.elapsed += dt;
       if ((!this.endless || this.time > 0) && !this.timeFrozen) this.time -= dt;
       if (this.endless && !this.attract && !this.rushHour) this._updateVariety(dt);
+      if (this.rushHour) this._updateRush(dt);
+      // a broken combo puts the fire out
+      if (this.onFire && this.combo < FIRE.at) {
+        this.onFire = false;
+        this.emit('fire', { on: false });
+      }
       this._handleActions();
       this._autoActions(dt);
       this._updateTrucks(dt);
@@ -537,6 +554,7 @@ export class Session extends Emitter {
       // (Rush Hour's clock keeps running while the next ship comes in)
       if (this.rushHour && this.phase === 'swap') {
         this.time -= dt;
+        this._updateRush(dt);
         if (this.time <= 0) this._finish(true, 'rush');
       }
       this._updateTrucks(dt);
@@ -1459,6 +1477,21 @@ export class Session extends Emitter {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const mult = this.multFor(this.combo);
     pts = Math.round(pts * mult);
+    // ON FIRE: a long combo of good landings pays a quarter more on every box (Overtime and Rush Hour)
+    if (this.endless && !this.attract && this.combo >= FIRE.at && grade !== 'sloppy') {
+      if (!this.onFire) {
+        this.onFire = true;
+        this.stats.fires = (this.stats.fires || 0) + 1;
+        this.emit('fire', { on: true, combo: this.combo });
+      }
+      pts = Math.round(pts * FIRE.mul);
+      parts.push('ON FIRE');
+    }
+    // Rush Hour's last seconds score double
+    if (this.rushHour && this._final) {
+      pts *= 2;
+      parts.push('×2');
+    }
     if (!c.scored) {
       this.score += pts;
       c.scored = true;
@@ -2575,6 +2608,7 @@ export class Session extends Emitter {
       delivered: this.delivered,
       quota: this.endless ? this.manifest.filter((m) => !m.black && !m.returned).length : this.quota,
       mult: this.multFor(this.combo),
+      onFire: !!this.onFire,
       shipDelivered: this.delivered - this.shipBase,
       carry: c,
       seat: s,

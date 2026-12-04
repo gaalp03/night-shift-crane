@@ -808,6 +808,9 @@ export class Screens {
           app.rushUnlocked && app.rushUnlocked() && !(app.level && app.level.rushHour)
             ? h('button.btn.rushbtn', { onclick: () => app.startRush(), html: icon('clock') + `<span class="grow">Rush Hour · 3 min</span><span class="badge">${save.data.rush && save.data.rush.best ? 'BEST ' + fmtNum(save.data.rush.best) : 'NEW'}</span>` })
             : null,
+          app.rushUnlocked && app.rushUnlocked() && !(app.level && app.level.dailyRush)
+            ? h('button.btn.rushbtn.daily', { onclick: () => app.startRush(true), html: icon('calendar') + `<span class="grow">Daily Rush</span><span class="badge">${app.dailyRushToday().best ? 'TODAY ' + fmtNum(app.dailyRushToday().best) : 'NEW'}</span>` })
+            : null,
           app.level && app.level.rushHour ? h('button.btn.teal', { onclick: () => app.startEndless(), html: icon('moon') + '<span class="grow">Back to the night</span>' }) : null,
           touch
             ? h('button.btn.switchctl', {
@@ -853,10 +856,11 @@ export class Screens {
     const row = (k, v) => h('div.rrow.in', h('span.k', k), h('span.dots'), h('span.v', v));
     const card = h(
       'div.card.rushcard',
-      h('div.card-head', h('h2', 'Rush Hour'), h('span.tag', r.newBest ? 'NEW BEST' : r.prev ? 'Best ' + fmtNum(r.best) : 'First run')),
+      h('div.card-head', h('h2', r.daily ? 'Daily Rush' : 'Rush Hour'), h('span.tag', r.daily ? (r.daily.newBest ? 'BEST TODAY' : 'Today ' + fmtNum(r.daily.best)) : r.newBest ? 'NEW BEST' : r.prev ? 'Best ' + fmtNum(r.best) : 'First run')),
       h(
         'div.card-body',
         h('div.rushscore', { html: `<b>${fmtNum(r.score)}</b>${r.medal ? `<span class="medalname m-${r.medal.id}"><i class="medal m-${r.medal.id}">★</i>${r.medal.name}</span>` : '<span class="medalname">NO MEDAL</span>'}` }),
+        r.daily ? h('div.rushnext.dailyline', `Same ships for everyone today · ${r.daily.streak} day${r.daily.streak === 1 ? '' : 's'} in a row · new ships at 00:00 UTC`) : null,
         r.next ? h('div.rushnext', `${r.next.name} at ${fmtNum(r.next.at)} · ${fmtNum(r.next.at - r.score)} to go`) : h('div.rushnext', 'Top medal. The harbour talks about this one.'),
         h('div.rmedals', ...ladder),
         h('div.rows', row('Ships', String(r.ships)), row('Boxes', String(r.placed)), row('Perfects', String(r.perfect)), row('Best combo', 'x' + r.combo)),
@@ -864,7 +868,8 @@ export class Screens {
       ),
       h(
         'div.report-actions',
-        h('button.btn.primary', { 'data-sound': 'ui_confirm', onclick: () => app.startRush(), html: icon('retry') + 'Again' }),
+        h('button.btn.primary', { 'data-sound': 'ui_confirm', onclick: () => app.startRush(!!r.daily), html: icon('retry') + 'Again' }),
+        r.daily ? null : h('button.btn.rushbtn.daily', { onclick: () => app.startRush(true), html: icon('calendar') + 'Daily Rush' }),
         h('button.btn.teal', { onclick: () => app.startEndless(), html: icon('moon') + 'Back to the night' }),
         h('button.btn.ghost.icon', { 'data-sound': 'ui_back', onclick: () => app.quitToBoard(), html: icon('home') })
       )

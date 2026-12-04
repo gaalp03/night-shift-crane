@@ -21,6 +21,15 @@ export const AWARDS = [
   { id: 'longhaul', name: 'Long Haul', desc: 'Lock ten forty-foot containers on board.', icon: 'box', test: (d) => (d.stats.long || 0) >= 10 },
   { id: 'regular', name: 'Regular', desc: 'Work Tonight’s Shift three nights in a row.', icon: 'moon', test: (d) => ((d.daily || {}).bestStreak || 0) >= 3 },
   { id: 'owl', name: 'Night Owl', desc: 'Three stars on Tonight’s Shift.', icon: 'star', test: (d, r, l) => r && l && l.daily && r.stars >= 3 },
+  { id: 'rushmedal', name: 'Rush Hour', desc: 'Win a medal in Rush Hour.', icon: 'clock', test: (d) => Object.keys((d.rush || {}).medals || {}).length > 0 },
+  { id: 'rushgold', name: 'Golden Hour', desc: 'Gold in Rush Hour.', icon: 'trophy', test: (d) => !!(((d.rush || {}).medals || {}).gold || ((d.rush || {}).medals || {}).platinum) },
+  { id: 'rushplat', name: 'Platinum Hands', desc: 'Platinum in Rush Hour.', icon: 'star', test: (d) => !!((d.rush || {}).medals || {}).platinum },
+  { id: 'dailyrush', name: 'Same Ships for Everyone', desc: 'Run the Daily Rush three days in a row.', icon: 'moon', test: (d) => ((d.dailyRush || {}).bestStreak || 0) >= 3 },
+  { id: 'bullion', name: 'Bullion Baron', desc: 'Five PERFECT bullion landings.', icon: 'coin', test: (d) => (d.stats.bullion || 0) >= 5 },
+  { id: 'stormnight', name: 'Storm Chaser', desc: 'Work a whole Storm Night to 06:00.', icon: 'rain', test: (d) => (d.stats.stormNights || 0) >= 1 },
+  { id: 'contractor', name: 'Contractor', desc: 'Complete three night contracts.', icon: 'file', test: (d) => (d.stats.contracts || 0) >= 3 },
+  { id: 'onfire', name: 'On Fire', desc: 'A five-box combo of clean landings: the crane catches fire.', icon: 'flame', test: (d) => (d.stats.fires || 0) >= 1 },
+  { id: 'cabinet', name: 'Medal Cabinet', desc: 'Five medals against your best night.', icon: 'trophy', test: (d) => Object.values((d.medals || {}).night || {}).reduce((a, b) => a + b, 0) >= 5 },
   { id: 'butter', name: 'Butterfingers', desc: 'Lose ten containers. The harbour master is keeping count.', icon: 'box', test: (d) => d.stats.lost >= 10 },
 ];
 

@@ -387,3 +387,71 @@ export function rushShip(def) {
   def.features = [];
   return def;
 }
+
+/** The last seconds of a Rush Hour run score double. */
+RUSH.final = 20;
+
+/** A combo this long sets the crane ON FIRE: every box pays a quarter more until a landing breaks it. */
+export const FIRE = { at: 5, mul: 1.25 };
+
+// ---------------------------------------------------------------- night contracts
+
+/**
+ * A contract for a whole night, picked from three on the 06:00 report (the first is taken if none is
+ * tapped). `key` names the night's tally it counts; `end`: judged at 06:00.
+ */
+export const CONTRACTS = [
+  { id: 'perfects', icon: 'star', text: (n) => `${n} PERFECT landings`, base: 10, step: 1, cash: 500, key: 'perfect' },
+  { id: 'boxes', icon: 'box', text: (n) => `Load ${n} boxes`, base: 26, step: 2, cash: 450, key: 'placed' },
+  { id: 'full', icon: 'check', text: (n) => `${n} full ships`, base: 5, step: 0.25, cash: 500, key: 'full' },
+  { id: 'combo', icon: 'bolt', text: (n) => `Reach a ${n}-box combo`, base: 6, step: 0.3, cash: 550, key: 'combo' },
+  { id: 'clean', icon: 'shield', text: () => 'Lose nothing all night', base: 1, step: 0, cash: 650, key: 'clean', end: true },
+  { id: 'fire', icon: 'flame', text: (n) => `Go ON FIRE ${n} time${n > 1 ? 's' : ''}`, base: 2, step: 0.2, cash: 500, key: 'fires' },
+];
+
+/** The three contracts offered for night `night` (same for everyone on that night number). */
+export function contractsFor(night) {
+  const k = Math.max(0, Math.min(10, (night || 1) - 1));
+  const L = CONTRACTS.length;
+  const start = ((night || 1) * 5) % L;
+  return [0, 2, 4].map((o) => {
+    const c = CONTRACTS[(start + o) % L];
+    const n = Math.max(1, Math.round(c.base + c.step * k));
+    return { id: c.id, icon: c.icon, n, cash: c.cash + 40 * k, text: c.text(n), key: c.key, end: !!c.end, night };
+  });
+}
+
+/** Progress on a contract from the night's tally { perfect, placed, full, combo, lost, fires }: { v, n, k, done, failed }. */
+export function contractProgress(c, t) {
+  if (!c || !t) return null;
+  if (c.key === 'clean') {
+    const failed = (t.lost || 0) > 0;
+    return { v: failed ? 0 : 1, n: 1, k: failed ? 0 : 0.5, done: false, failed };
+  }
+  const v = Math.min(c.n, t[c.key] || 0);
+  return { v, n: c.n, k: v / c.n, done: v >= c.n, failed: false };
+}
+
+/** Today's Daily Rush seed (the same ships for everyone on a UTC day). */
+export function dailyRushSeed(key) {
+  let h = 2166136261;
+  for (const ch of 'rush:' + key) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h % 1e9;
+}
+
+/** Record a Daily Rush run: today's best, runs and the run of days played. Returns { best, newBest, streak }. */
+export function recordDailyRush(data, key, score, prevKey) {
+  const R = (data.dailyRush = data.dailyRush || { date: '', best: 0, runs: 0, streak: 0, bestStreak: 0 });
+  if (R.date !== key) {
+    R.streak = R.date && R.date === prevKey ? (R.streak || 0) + 1 : 1;
+    R.bestStreak = Math.max(R.bestStreak || 0, R.streak);
+    R.date = key;
+    R.best = 0;
+    R.runs = 0;
+    R.trace = null;
+  }
+  R.runs++;
+  const newBest = score > R.best;
+  if (newBest) R.best = score;
+  return { best: R.best, newBest, streak: R.streak };
+}
