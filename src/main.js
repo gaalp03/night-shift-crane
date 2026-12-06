@@ -1,6 +1,6 @@
 // Night Shift Crane: Pier Seven — application shell: boot, world, game flow, main loop.
 import * as THREE from 'three';
-import { DIM, PAL } from './config.js';
+import { DIM, PAL, GAME_VERSION } from './config.js';
 import { clamp, damp, rand, fmtNum, fmtTime, isMobile, isIOS, Tweens, ease } from './core/util.js';
 import { save } from './core/save.js';
 import { sdk } from './core/sdk.js';
@@ -22,7 +22,7 @@ import { Tutorial } from './game/tutorial.js';
 import { SHIFTS, UPGRADES, endlessShip, upgradeMods, dailyShift, todayKey, dayBefore, weekKey, weekDaysLeft, portLevel, PORT_STEPS, STORM_LOSSES, SHIFT_SHIPS, utcDayKey, nextChallengeIn, dailyTask, recordDaily } from './game/levels.js';
 import { Coach } from './game/coach.js';
 import { awardFund, FUND_CAP, unlockEpisodePerk, EPISODE_PERKS } from './game/rewards.js';
-import { analytics } from './core/analytics.js';
+import { analytics, sessionBucket } from './core/analytics.js';
 import { detectDevice } from './core/device.js';
 import { icon } from './ui/icons.js';
 import { h } from './core/util.js';
@@ -230,6 +230,7 @@ const app = {
     const seed = daily ? dailyRushSeed(key) : Math.floor(Math.random() * 1e9);
     const def = rushShip(endlessShip(2, seed));
     if (daily) def.dailyRush = key;
+    if (daily) analytics.track('daily_challenge_start', { kind: 'rush', practice: app.dailyRushToday().runs ? 1 : 0, streak: app.dailyRushToday().streak || 0 });
     analytics.track('rush_start', { daily: daily ? 1 : 0, best: (save.data.rush && save.data.rush.best) || 0 });
     return beginRun(def, { seed });
   },
@@ -654,6 +655,7 @@ async function runIntro(level, s, opts = {}) {
     if (level.also) app.after(7.5, () => j.toast({ text: `${level.also.title}: ${level.also.text}`, kind: 'info', dur: 7000 }), s);
   }
   if (level.daily) {
+    analytics.track('daily_challenge_start', { kind: 'ship', practice: app.dailyRecord().scored ? 1 : 0, streak: (save.data.daily && save.data.daily.streak) || 0 });
     const tw = level.twists.map((t) => t.name.toLowerCase());
     app.after(2.5, () => app.radio.say([{ who: 'dispatch', text: `Tonight: ${tw.join(' and ')}. Every crane on the coast works this same shift — make yours the one they talk about.` }]), s);
   }
@@ -1509,7 +1511,25 @@ function endSession() {
   save.flush();
   if (app._sessionEnded) return;
   app._sessionEnded = true;
-  analytics.track('session_end', { duration_s: Math.round(performance.now() / 1000), ships: app.session && app.session.stats ? app.session.stats.ships : 0, money: save.data.money, ship1: save.data.flags.played ? 1 : 0 });
+  const sec = Math.round(performance.now() / 1000);
+  analytics.track('session_end', { duration_s: sec, ships: app.session && app.session.stats ? app.session.stats.ships : 0, money: save.data.money, ship1: save.data.flags.played ? 1 : 0 });
+  analytics.track('session_length', { bucket: sessionBucket(sec), sec, ship1: save.data.flags.played ? 1 : 0 });
+}
+
+/** Which lifetime ships get their own ship_N_complete event: every one of the first ten, then milestones. */
+const SHIP_MILESTONES = new Set([15, 20, 25, 30, 40, 50, 75, 100, 150, 200]);
+
+/**
+ * Launch numbers per ship: ship_N_complete for the player's Nth ship ever (ship_1_complete is the one
+ * that matters most), with how long it took; a night ship that sails short is that night's shift_fail.
+ */
+function trackShipDone(s, e) {
+  const n = save.data.stats.ships || 0;
+  const sec = Math.max(0, Math.round(s.elapsed - (s._dockedAt || 0)));
+  if (n <= 10 || SHIP_MILESTONES.has(n)) {
+    analytics.track(`ship_${n}_complete`, { time_to_complete_s: sec, full: e.complete ? 1 : 0, placed: e.placed, quota: e.quota, mode: s.rushHour ? 'rush' : s.endless ? 'night' : 'shift', since_load_s: Math.round(performance.now() / 1000) });
+  }
+  if (!e.complete && !s.rushHour) analytics.track('shift_fail', { reason: e.storm && e.storm.lost ? 'storm_' + (e.storm.why || 'time') : 'ship_sailed_short', mode: 'night', ship: e.n, placed: e.placed, quota: e.quota });
 }
 
 // ====================================================================== goals (always one in view)
@@ -1771,6 +1791,7 @@ function bindSession(s) {
     // every ship is a checkpoint: the pay and the save land together
     save.data.stats.ships = (save.data.stats.ships || 0) + 1;
     save.checkpoint();
+    trackShipDone(s, e);
     if (s.rushHour) {
       if (e.complete) {
         j.toast({ text: `SHIP FULL · +${RUSH.bonus}s on the clock`, kind: 'good', key: 'rushship', dur: 2200 });
@@ -2146,6 +2167,7 @@ async function finishRush(s, res) {
   save.checkpoint();
   document.body.classList.remove('finalrush', 'onfire');
   analytics.track('rush_end', { score, medal: medal ? medal.id : '', best: newBest ? 1 : 0, ships: res.ships, why: res.reason });
+  if (daily) analytics.track('daily_challenge_complete', { kind: 'rush', success: 1, score, medal: medal ? medal.id : '', practice: app.dailyRushToday().runs > 1 ? 1 : 0, streak: daily.streak || 0 });
   showHud(false);
   setCab(false, true);
   app.timers.length = 0;
@@ -2177,6 +2199,7 @@ async function finishRush(s, res) {
 async function onFinish(s, res) {
   if (app.session !== s) return;
   if (s.rushHour) return finishRush(s, res);
+  if (!res.success) analytics.track('shift_fail', { reason: res.reason === 'time' ? 'out_of_time' : 'under_quota', mode: app.level && app.level.daily ? 'daily' : 'shift', shift: (app.level && app.level.n) || 0, delivered: res.delivered, quota: res.quota });
   app.needLater();
   app.mode = 'results';
   sdk.gameplayStop();
@@ -2223,6 +2246,7 @@ async function onFinish(s, res) {
       if (fund) analytics.track('fund_earned', { n: fund, total: d.fund.n });
     }
     analytics.track('daily_result', { practice: practice ? 1 : 0, success: res.success ? 1 : 0, score: res.score, streak: d.daily.streak || 0 });
+    analytics.track('daily_challenge_complete', { kind: 'ship', success: res.success ? 1 : 0, score: res.score, stars: res.stars || 0, practice: practice ? 1 : 0, streak: d.daily.streak || 0 });
   } else if (res.success) {
     const r = save.recordShift(level.id, res.stars, res.score);
     newStars = r.gainedStars;
@@ -2702,6 +2726,7 @@ async function boot() {
     const ship1 = save.data.flags.played ? 1 : 0;
     analytics.trackOnce('game_loaded', { ms: Math.round(window.__nscFirstFrame), first: first ? 1 : 0, day: returnDay, ship1 });
     if (!first && returnDay > 0) analytics.trackOnce('return_day_' + returnDay, { day: returnDay, ship1 });
+    analytics.startByteBrew(GAME_VERSION);
   });
   if (!app.touchMode && !save.data.flags.keysIntro) setTimeout(showKeysIntro, 600);
   if (!first && (idle || login)) setTimeout(() => showWelcomeStrip(idle, login), 1500);
@@ -2945,7 +2970,7 @@ function showPrivacyNote() {
   if ($('privacynote')) return;
   const note = h(
     'div.privacynote#privacynote',
-    h('span', 'Anonymous gameplay stats'),
+    h('span', 'Anonymous gameplay stats (ByteBrew)'),
     h('a', { href: 'privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy'),
     h('button', { 'aria-label': 'Close', onclick: () => note.remove(), html: icon('x') })
   );

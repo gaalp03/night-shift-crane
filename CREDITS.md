@@ -82,3 +82,8 @@ Both are bundled into `build/game.js` (no CDN).
 
 CrazyGames HTML5 SDK v3 is loaded from CrazyGames' servers when the game runs on their
 platform; the game works without it everywhere else.
+
+## Code
+
+### ByteBrew Web SDK 1.0.1 — MIT — https://github.com/ByteBrewIO/bytebrew-web-sdk
+Copyright (c) 2024 ByteBrew. Bundled as `src/vendor/bytebrew-sdk.cjs` (anonymous gameplay analytics; see `privacy.html`).

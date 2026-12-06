@@ -3578,10 +3578,14 @@ body.touch.goals-on .hud-bl {
   height: 1.1em;
   fill: #ffd25e;
 }
-.privacynote {
+#ui > .privacynote {
+  /* a small line in the top-left corner: clear of the touch controls, the target and DROP */
   position: absolute;
-  left: calc(0.8em + var(--sl, 0px));
-  bottom: calc(0.8em + var(--sb, 0px));
+  inset: auto auto auto auto;
+  left: calc(0.6em + var(--sl, 0px));
+  top: calc(0.6em + var(--st, 0px));
+  max-width: min(62vw, 26em);
+  pointer-events: auto;
   z-index: 30;
   pointer-events: auto;
   display: flex;

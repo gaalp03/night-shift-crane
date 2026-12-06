@@ -111,3 +111,94 @@ test('launch numbers: the first ship done is tracked once; loads, return days an
     assert.deepEqual(page.errors, []);
   });
 });
+
+// ByteBrew: starts after the first gameplay frame, sends queued and live events; offline it stays silent.
+async function byteBrewPage(mode) {
+  const sent = [];
+  const page = await game.open({ width: 1280, height: 720, init: () => (window.NSC_BYTEBREW = 'force') });
+  await page.context().route('**/web-platform.bytebrew.io/**', (r) => {
+    if (mode === 'blocked') return r.abort('blockedbyclient');
+    try {
+      sent.push(JSON.parse(r.request().postData() || '{}'));
+    } catch (e) {}
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'session_key', session_key: 'test' }, body: '{}' });
+  });
+  page.sent = sent;
+  return page;
+}
+
+test('ByteBrew: never in the way of the first frame, then the launch events reach it; a privacy line for new players', { skip, timeout: 300000 }, async () => {
+  const page = await byteBrewPage('ok');
+  try {
+    const atFrame = await page.evaluate(() => window.__nsc.app.analytics.byteBrew);
+    assert.ok(atFrame === 'off' || atFrame === 'loading', 'not started before play: ' + atFrame);
+    await page.waitForFunction(() => window.__nsc.app.analytics.byteBrew === 'ready', null, { timeout: 30000 });
+    assert.ok(await page.evaluate(() => !!document.getElementById('privacynote') && !!document.querySelector('#privacynote a[href="privacy.html"]')));
+    await page.evaluate(() => {
+      const N = window.__nsc;
+      const s = N.app.session;
+      N.app.warming = true;
+      N.sim(0.5);
+      s.time = 0.1;
+      N.sim(1);
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await page.waitForTimeout(1500);
+    const kinds = page.sent.map((e) => e.externalData && e.externalData.eventType);
+    assert.ok(kinds.includes('new_user'), kinds.join(','));
+    assert.ok(kinds.includes('game_loaded'), 'queued before ready, sent after: ' + kinds.join(','));
+    const ship1 = page.sent.find((e) => e.externalData && e.externalData.eventType === 'ship_1_complete');
+    assert.ok(ship1 && /time_to_complete_s=\d+/.test(ship1.externalData.value), JSON.stringify(ship1));
+    const len = page.sent.find((e) => e.externalData && e.externalData.eventType === 'session_length');
+    assert.ok(len && /bucket=(0-60s|1-5m|5-10m|10m\+)/.test(len.externalData.value), JSON.stringify(len));
+    assert.ok(page.sent.every((e) => e.game_id === '8abObPqY8'));
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.context().close().catch(() => {});
+  }
+});
+
+test('ByteBrew blocked (ad blocker / offline): the game plays on, nothing in the console', { skip, timeout: 300000 }, async () => {
+  const page = await byteBrewPage('blocked');
+  try {
+    await page.waitForTimeout(6000);
+    const r = await page.evaluate(() => {
+      const N = window.__nsc;
+      N.sim(1);
+      return { mode: N.app.mode, bb: N.app.analytics.byteBrew };
+    });
+    assert.equal(r.mode, 'play');
+    assert.ok(r.bb === 'loading' || r.bb === 'failed', r.bb);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.context().close().catch(() => {});
+  }
+});
+
+test('the daily challenge and a failed shift are reported', { skip, timeout: 300000 }, async () => {
+  await withPage({ width: 1280, height: 720 }, async (page) => {
+    const r = await page.evaluate(async () => {
+      const N = window.__nsc;
+      const A = N.app.analytics;
+      N.app.warming = true;
+      N.sim(0.5);
+      N.app.startDaily();
+      let g = 0;
+      while ((N.app.busy || !N.app.session || !N.app.session.level.daily || N.app.session.phase !== 'play') && g++ < 200) {
+        await new Promise((res) => setTimeout(res, 50));
+        N.sim(0.1);
+      }
+      const s = N.app.session;
+      s.time = 0.05;
+      N.sim(1.5);
+      await new Promise((res) => setTimeout(res, 300));
+      const names = A.log.map((e) => e.name);
+      return { start: names.includes('daily_challenge_start'), done: A.log.find((e) => e.name === 'daily_challenge_complete'), fail: A.log.find((e) => e.name === 'shift_fail') };
+    });
+    assert.ok(r.start, 'daily_challenge_start');
+    assert.ok(r.done && r.done.p.kind === 'ship', JSON.stringify(r.done));
+    assert.ok(r.fail && r.fail.p.mode === 'daily' && r.fail.p.reason, JSON.stringify(r.fail));
+    assert.deepEqual(page.errors, []);
+  });
+});
