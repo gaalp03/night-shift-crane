@@ -110,7 +110,7 @@ test('one more ship: no restart, the same night goes on one ship; full, she pays
   assert.deepEqual(page.errors, []);
 });
 
-test('the first minutes: ship 1 ends on a heavy box that pays FIRST HEAVY; a struggling newcomer keeps the full assist; three clean landings and the basics are known', { skip, timeout: 300000 }, async () => {
+test('the first minutes: ship 1 is plain boxes, the first heavy box (ship 2) pays FIRST HEAVY; a struggling newcomer keeps the full assist; three clean landings and the basics are known', { skip, timeout: 300000 }, async () => {
   await freshRun(page, 13);
   const r = await page.evaluate(() => {
     const N = window.__nsc;
@@ -126,11 +126,11 @@ test('the first minutes: ship 1 ends on a heavy box that pays FIRST HEAVY; a str
     const heavy = { paid: N.save.data.money - m0, burst: document.getElementById('bursts').textContent };
     // struggling: a box lost on ship 2 keeps the full snap assist there and on ship 3
     s._firstLockDone = true;
-    s.shipIndex = 1;
+    s.shipIndex = 2;
     const before = s.snapK();
     s.emit('strike', { cargo: null, reason: 'sea', strikes: 1, max: 3, again: true });
     const after = s.snapK();
-    s.shipIndex = 2;
+    s.shipIndex = 3;
     const next = s.snapK();
     // quick: three clean landings on ship 1 and the basics count as known
     s.shipIndex = 0;
@@ -141,11 +141,11 @@ test('the first minutes: ship 1 ends on a heavy box that pays FIRST HEAVY; a str
     const known = ['move', 'lower', 'grab', 'drop'].map((a) => A.coach.used('keys', a));
     return { last, heavy, before, after, next, known, remind: A.coach.remind };
   });
-  assert.equal(r.last, 'heavy', 'the first ship ends on a heavy box');
+  assert.notEqual(r.last, 'heavy', 'the first ship is plain boxes');
   assert.ok(r.heavy.paid >= 100 && /FIRST HEAVY/.test(r.heavy.burst), 'its reward: ' + JSON.stringify(r.heavy));
-  assert.equal(r.before, 0.5);
-  assert.equal(r.after, 1, 'full assist kept on ship 2');
-  assert.equal(r.next, 1, 'and on ship 3');
+  assert.equal(r.before, 0.6);
+  assert.equal(r.after, 1, 'full assist kept on ship 3');
+  assert.equal(r.next, 1, 'and on ship 4');
   assert.equal(r.remind, 4, 'hints come back sooner');
   assert.ok(r.known.every((n) => n >= 2), 'quick learner: basics known ' + r.known);
   assert.deepEqual(page.errors, []);

@@ -66,7 +66,7 @@ test('phone, first launch: no choice screen; Manual, the HUD and the job line fr
     assert.ok(v.mode === 'play' && !v.picker, 'playing at once: ' + JSON.stringify(v));
     assert.equal(v.controls, 'manual');
     assert.ok(v.playing && v.hud && v.stick, 'gameplay started (no gameplayStop), HUD and the pad on screen: ' + JSON.stringify(v));
-    assert.match(v.job, /LOAD\s4\sBOXES\s·\sSHIP\s1/, 'the job before the first drop');
+    assert.match(v.job, /LOAD\s3\sBOXES\s·\sSHIP\s1/, 'the job before the first drop');
     assert.ok(v.jobSeen, 'the job line is on screen');
     assert.equal(v.placed, 0, 'and it is there before anything is dropped');
     assert.ok(v.cue && v.lockAnim === 'firstCue', 'the pad’s DROP button pulses from frame one: ' + v.lockAnim);
@@ -85,7 +85,7 @@ test('phone, first launch: no choice screen; Manual, the HUD and the job line fr
 test('desktop, first launch: the job line and a pulsing DROP with its SPACE key from the first frame', { skip, timeout: 300000 }, async () => {
   await withPage({ width: 1280, height: 720 }, async (page) => {
     const v = await firstFrame(page);
-    assert.match(v.job, /LOAD\s4\sBOXES\s·\sSHIP\s1/);
+    assert.match(v.job, /LOAD\s3\sBOXES\s·\sSHIP\s1/);
     assert.ok(v.drop && v.dropAnim === 'firstCue' && /DROP/.test(v.dropText) && /SPACE/.test(v.dropText), 'DROP + SPACE, pulsing: ' + JSON.stringify(v));
     assert.ok(await page.evaluate(() => window.__nsc.app.cams.introOn), 'all during the opening camera move');
     assert.deepEqual(page.errors, []);
@@ -165,6 +165,9 @@ test('storm ship: announced a ship ahead; two boxes overboard and she sails with
       N.app.warming = true;
       const out = {};
       const dones = [];
+      // (ship 1 is only three boxes now: give her enough cargo to lose four and still have work left)
+      for (let i = 0; i < 4; i++) s.manifest.push({ zone: s.manifest[0].zone, type: 'std' });
+      s.quota += 4;
       s.on('shipDone', (e) => dones.push(e));
       // the announcement while the ship before her is worked
       s.emit('prebuilt', { def: N.endlessShip(4, s.seed) });
@@ -225,8 +228,8 @@ test('storm ship: announced a ship ahead; two boxes overboard and she sails with
       N.app.warming = true;
       let e = null;
       s.on('shipDone', (x) => (e = x));
-      const quota = s.manifest.filter((m) => !m.black).length;
       const run = (storm) => {
+        const quota = s.manifest.filter((m) => !m.black).length;
         s.level = { ...s.level, storm };
         s.delivered = s.shipBase + quota;
         s.time = 20;

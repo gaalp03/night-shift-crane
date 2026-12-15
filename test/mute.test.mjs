@@ -89,6 +89,8 @@ test('mute is total: the master lands on exactly 0 and the audio graph is suspen
     // the duck: the lock clunk pulls the ambience bus down, then it comes back
     const d = await page.evaluate(async () => {
       const a = window.__nsc.audio;
+      // (both sounds loaded first: the horn streams in with the play set)
+      await a.need(['lock', 'horn_ship'], { front: true });
       a.play('lock');
       await new Promise((r) => setTimeout(r, 160));
       const dip = a.buses.amb.gain.value;
@@ -117,7 +119,8 @@ test('mute is total: the master lands on exactly 0 and the audio graph is suspen
     assert.ok(u.gain > 0.95, 'sound back: ' + JSON.stringify(u));
     // the platform's mute (CrazyGames muteAudio) takes the same path
     await page.evaluate(() => window.__nsc.audio.setMuted(true, 'platform'));
-    await page.waitForTimeout(250);
+    // (the suspend lands once the audio thread gets to it: allow it a moment under load)
+    await page.waitForFunction(() => window.__nsc.audio.ctx.state === 'suspended', null, { timeout: 3000 }).catch(() => {});
     const p = await st();
     assert.ok(p.gain === 0 && p.state === 'suspended', 'platform mute is total too: ' + JSON.stringify(p));
     assert.deepEqual(page.errors, []);

@@ -28,7 +28,8 @@ test('something new at least every 2-3 minutes for the first 15 minutes, rounds 
     const firsts = [];
     for (let n = 0; t < 15 * 60; n++) {
       const d = endlessShip(n, seed);
-      assert.ok(d.roundTime >= 30 && d.roundTime <= 90, `ship ${n + 1}: a ${d.roundTime} s round`);
+      // (the first three ships are the on-ramp: longer clocks; from ship 4, 30-90 s rounds)
+      assert.ok(n < 3 ? d.roundTime <= 150 : d.roundTime >= 30 && d.roundTime <= 90, `ship ${n + 1}: a ${d.roundTime} s round`);
       const fresh = [...d.features, ...(d.rare ? [d.rare.kind] : [])].filter((f) => !seen.has(f));
       fresh.forEach((f) => seen.add(f));
       if (fresh.length || n === 0) {
@@ -63,9 +64,8 @@ test('ship goals turn: precision, speed, combo, zero-sway and clean runs all com
   for (const k of ['load', 'precision', 'speed', 'combo', 'steady', 'clean']) assert.ok(kinds.has(k), 'goal kind ' + k);
   assert.ok(vip >= 1 && storm >= 2 && bonus >= 1 && rush >= 1 && tight >= 1, JSON.stringify({ vip, storm, bonus, rush, tight }));
   // the first ship is plain but for one heavy box at the end (the first new thing, inside two minutes)
-  assert.deepEqual(endlessShip(0, 5).features, ['heavy']);
-  assert.equal(endlessShip(0, 5).manifest.at(-1).type, 'heavy');
-  assert.notEqual(endlessShip(0, 5).manifest[0].type, 'heavy', 'never the box that hangs at the start');
+  assert.ok(endlessShip(0, 5).manifest.every((m) => m.type === 'std'), 'ship 1: plain boxes');
+  assert.ok(endlessShip(1, 5).manifest.some((m) => m.type === 'heavy'), 'ship 2: the first heavy box');
   assert.equal(endlessShip(0, 5).goal.kind, 'load');
 });
 

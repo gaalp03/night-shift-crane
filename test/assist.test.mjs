@@ -72,7 +72,7 @@ test(
         N.input.keys.clear();
         N.sim(0.6);
         const k = [];
-        for (const i of [0, 1, 2]) {
+        for (const i of [0, 1, 2, 3]) {
           const keep = s.shipIndex;
           s.shipIndex = i;
           k.push(s.snapK());
@@ -83,13 +83,13 @@ test(
       assert.deepEqual(r.ev.slice().sort(), ['perfect', 'snap'], 'snapped in and locked PERFECT: ' + JSON.stringify(r));
       assert.ok(r.secs < 9, `holding LOWER is enough (${r.secs.toFixed(1)} s)`);
       assert.match(r.burst, /PERFECT/);
-      assert.deepEqual(r.k, [1, 0.5, 0], 'tapers off over ships 1-2');
+      assert.deepEqual(r.k, [1, 1, 0.6, 0], 'full on ships 1-2, tapers on ship 3, off from ship 4');
       assert.deepEqual(page.errors, []);
     });
   }
 );
 
-test('snap assist: off on ship 3 — the same lowering just lands where it is', { skip, timeout: 300000 }, async () => {
+test('snap assist: off on ship 4 — the same lowering just lands where it is', { skip, timeout: 300000 }, async () => {
   await withPage({ width: 1280, height: 720 }, async (page) => {
     await freshRun(page, 21);
     await injectDriver(page);
@@ -97,7 +97,7 @@ test('snap assist: off on ship 3 — the same lowering just lands where it is', 
       const N = window.__nsc;
       const s = Q.s();
       new Function('return (' + fetch + ')')()();
-      s.shipIndex = 2; // (as if on the third ship)
+      s.shipIndex = 3; // (as if on the fourth ship)
       const ev = [];
       s.on('snapStart', () => ev.push('snap'));
       const slot = s.guideSlot.clone();
@@ -111,7 +111,7 @@ test('snap assist: off on ship 3 — the same lowering just lands where it is', 
       return { ev, k: s.snapK() };
     }, fetchSecond.toString());
     assert.equal(r.k, 0);
-    assert.deepEqual(r.ev, [], 'no snap from ship 3');
+    assert.deepEqual(r.ev, [], 'no snap from ship 4');
     assert.deepEqual(page.errors, []);
   });
 });
