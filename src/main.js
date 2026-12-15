@@ -639,8 +639,6 @@ async function runIntro(level, s, opts = {}) {
     // tonight's episode of the Pier Seven file rides in on the second ship
     s.onShip = (def, n) => livery(berthShip(injectEpisode(def, n), s));
     if (opts.first || (save.data.flags.coach || 0) === 0) s.prehook(!!opts.first);
-    // a brand-new operator: one line that says what to do first (gone with the first drop)
-    if (!save.data.flags.played && !save.data.flags.firstDrop) showFirstHint(s);
     // the first night opens on the box nobody listed
     if (s.storyOpening) {
       app.radio.say(OPENING_CALL, { urgent: true, key: 'opening' });
@@ -673,9 +671,11 @@ function showJobLine(s, level, tag) {
   const quota = s.endless ? level.manifest.filter((m) => !m.black).length : s.quota;
   // (it may wrap on a narrow phone, but only between its parts: never mid-phrase, never off the edge)
   const nb = (...parts) => parts.map((p) => String(p).replace(/ /g, '\u00a0')).join(' · ');
-  const t1 = nb(`LOAD ${quota} BOXES`, tag || (s.endless ? 'SHIP ' + (s.shipIndex + 1) : level.daily ? 'TONIGHT' : 'SHIFT ' + level.n));
+  // a brand-new operator: the job is just the boxes, and its second line says what to do first
+  const fresh = s.endless && s.shipIndex === 0 && !save.data.flags.played && !save.data.flags.firstDrop;
+  const t1 = fresh ? nb(`LOAD ${quota} BOXES`) : nb(`LOAD ${quota} BOXES`, tag || (s.endless ? 'SHIP ' + (s.shipIndex + 1) : level.daily ? 'TONIGHT' : 'SHIFT ' + level.n));
   const t2 = s.endless ? nb(`${fmtTime(s.timeTotal)} on the clock`, s.ship.name) : nb(`before ${level.clock || '06:00'}`, level.name || s.ship.name);
-  const el = h('div#jobline', h('div.j1', t1), h('div.j2', t2));
+  const el = h('div#jobline', h('div.j1', t1), fresh ? h('div.j2.first', { html: firstHintText() }) : h('div.j2', t2));
   $('ui').appendChild(el);
   app._job = { el, s, t: 0, after: null };
 }
@@ -1415,21 +1415,15 @@ function showBootStrip(dur = 3000, tries = 0) {
   }, dur);
 }
 
-/** The very first action, in one line: drop the hanging box onto the ship. */
-function showFirstHint(s) {
-  hideFirstHint();
+/** The very first action, in one line (the job line's second line): drop the hanging box onto the ship. */
+function firstHintText() {
   const sc = controlScheme();
   const how = sc === 'touch' || sc === 'pad' ? 'Tap <b>DROP</b>' : sc === 'gamepad' ? 'Press <b>A</b>' : sc === 'mouse' ? '<b>Click</b>' : 'Press <b>SPACE</b>';
-  const el = h('div#firsthint', { html: `${how} to set the box down on the ship` });
-  $('ui').appendChild(el);
-  app._firstHint = s;
+  return `${how} to set the box down on the ship`;
 }
 function hideFirstHint() {
-  const el = $('firsthint');
-  if (!el) return;
+  if (save.data.flags.firstDrop) return;
   save.data.flags.firstDrop = true;
-  el.classList.add('out');
-  setTimeout(() => el.remove(), 400);
 }
 
 /** The opening's manifest: a small card, and a stamp slammed onto it. */

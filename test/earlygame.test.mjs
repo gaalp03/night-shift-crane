@@ -80,12 +80,12 @@ test('a new player: one line for the first action; the first two ships each give
       const N = window.__nsc;
       const s = N.app.session;
       const d = N.save.data;
-      const out = { hint: (document.getElementById('firsthint') || {}).textContent || '' };
+      const out = { hint: (document.querySelector('#jobline .j2.first') || {}).textContent || '' };
       N.app.warming = true;
       N.sim(0.5);
       Q.press('Space');
       N.sim(1);
-      out.hintGone = !document.getElementById('firsthint') || document.getElementById('firsthint').classList.contains('out');
+      out.hintGone = !!N.save.data.flags.firstDrop;
       const up0 = { ...d.upgrades };
       s._beginSwap({ timeout: true });
       N.sim(3);
@@ -143,6 +143,8 @@ test('an early ship forgives: a box let go ~1.8 m off its marked slot (and 2 m u
       const V = new N.THREE.Vector3();
       Q.lowerUntil(() => s.rig.bottomWorld(V).y - (slot.y - s.rig.carry.hy) < 2, 20);
       const c = s.rig.carry;
+      // (the marked slot is the legal one nearest the box: read it as the box is let go)
+      Object.assign(cell, s.guideCell);
       const off = Math.hypot(s.rig.bottomWorld(V).x - slot.x, V.z - slot.z);
       Q.press('Space');
       N.sim(0.5);
