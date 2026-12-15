@@ -5843,3 +5843,198 @@ body.finalrush .timer.plate {
 #jobline .j2.first b {
   color: var(--amber);
 }
+
+/* ==================================================================== 2.22: the first two minutes */
+#jobline .j3 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  margin-top: 0.3em;
+  font-weight: 800;
+  font-size: max(0.85em, 12px);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ff0a0;
+}
+#jobline .j3 svg.ico {
+  width: 1.1em;
+  height: 1.1em;
+  fill: currentColor;
+}
+/* ships 1-3: the clock, the speed bonus it is worth, and the next free unlock */
+#earlybar {
+  position: absolute;
+  inset: auto;
+  width: auto;
+  height: auto;
+  left: 50%;
+  top: calc(0.6em + var(--st));
+  z-index: 16;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0.35em 0.9em 0.45em;
+  border-radius: 0.6em;
+  background: rgba(6, 12, 18, 0.7);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100vw - 1.4em - var(--sl) - var(--sr));
+  transition: opacity 0.3s;
+}
+#earlybar.hidden,
+#earlybar .hidden {
+  display: none;
+}
+#ui:has(> #jobline:not(.out)) #earlybar,
+body:has(#keysintro:not(.out)) #earlybar {
+  opacity: 0;
+}
+#earlybar .eb-clock {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+}
+#earlybar .eb-t {
+  font-family: 'Bungee', sans-serif;
+  font-size: max(1.5em, 19px);
+  color: #fff;
+}
+#earlybar .eb-b {
+  font-weight: 800;
+  font-size: max(0.78em, 11px);
+  letter-spacing: 0.06em;
+  color: #ffc566;
+}
+#earlybar.hurry .eb-t {
+  color: #ff7a5c;
+  animation: ebHurry 0.6s ease-in-out infinite;
+}
+#earlybar .eb-next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2em;
+}
+#earlybar .eb-n {
+  font-weight: 800;
+  font-size: max(0.74em, 11px);
+  letter-spacing: 0.06em;
+  color: #8ff0a0;
+}
+#earlybar .eb-bar {
+  width: 11em;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#earlybar .eb-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #7ee08a;
+  transition: width 0.4s ease-out;
+}
+@keyframes ebHurry {
+  50% {
+    transform: scale(1.18);
+  }
+}
+body.hurry .dropbtn {
+  animation: ebHurryRing 0.6s ease-in-out infinite;
+}
+@keyframes ebHurryRing {
+  50% {
+    box-shadow: 0 0 0 0.35em rgba(255, 110, 80, 0.55);
+  }
+}
+/* LOCK xN: pops in the middle, bigger each time */
+#lockpop {
+  position: absolute;
+  inset: auto;
+  width: auto;
+  height: auto;
+  left: 50%;
+  top: 34%;
+  z-index: 18;
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  font-family: 'Bungee', sans-serif;
+  color: #ffd070;
+  text-shadow: 0 0.08em 0 #7a4a00, 0 0 0.6em rgba(255, 200, 90, 0.6);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+#lockpop b {
+  font-size: 2em;
+}
+#lockpop i {
+  font-style: normal;
+  font-size: 2.6em;
+  color: #fff;
+}
+#lockpop.go {
+  animation: lockPop 1.1s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+@keyframes lockPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(calc(0.4 * var(--k, 1)));
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(calc(1.15 * var(--k, 1)));
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(var(--k, 1));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -90%) scale(var(--k, 1));
+  }
+}
+/* ship 1 sails: the payout rolls up */
+#payout {
+  position: absolute;
+  inset: auto;
+  width: auto;
+  height: auto;
+  left: 50%;
+  top: 46%;
+  z-index: 19;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  animation: jobIn 0.35s ease-out both;
+  transition: opacity 0.45s;
+}
+#payout .po-t {
+  font-family: 'Bungee', sans-serif;
+  font-size: max(1.3em, 17px);
+  color: #fff;
+  text-shadow: 0 0.1em 0.4em rgba(0, 0, 0, 0.6);
+}
+#payout .po-v {
+  font-family: 'Bungee', sans-serif;
+  font-size: max(3.4em, 40px);
+  color: #ffd070;
+  text-shadow: 0 0.08em 0 #7a4a00, 0 0 0.6em rgba(255, 200, 90, 0.7);
+}
+#payout.done .po-v {
+  animation: ebHurry 0.4s ease-in-out 1;
+}
+#payout .po-s {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #8ff0a0;
+  text-shadow: 0 0.1em 0.3em rgba(0, 0, 0, 0.6);
+}
+#payout.out {
+  opacity: 0;
+}

@@ -675,7 +675,8 @@ function showJobLine(s, level, tag) {
   const fresh = s.endless && s.shipIndex === 0 && !save.data.flags.played && !save.data.flags.firstDrop;
   const t1 = fresh ? nb(`LOAD ${quota} BOXES`) : nb(`LOAD ${quota} BOXES`, tag || (s.endless ? 'SHIP ' + (s.shipIndex + 1) : level.daily ? 'TONIGHT' : 'SHIFT ' + level.n));
   const t2 = s.endless ? nb(`${fmtTime(s.timeTotal)} on the clock`, s.ship.name) : nb(`before ${level.clock || '06:00'}`, level.name || s.ship.name);
-  const el = h('div#jobline', h('div.j1', t1), fresh ? h('div.j2.first', { html: firstHintText() }) : h('div.j2', t2));
+  const nu = nextUnlock(s);
+  const el = h('div#jobline', h('div.j1', t1), fresh ? h('div.j2.first', { html: firstHintText() }) : h('div.j2', t2), nu ? h('div.j3', { html: icon('gift') + `<span>${nu.short}</span>` }) : null);
   $('ui').appendChild(el);
   app._job = { el, s, t: 0, after: null };
 }
@@ -1533,30 +1534,200 @@ function endSession() {
  * The first two ships a player ever finishes each hand over a free crane upgrade, right away:
  * something felt on the very next ship. An early ship that sailed short gets a kind word, not a scolding.
  */
-const FREE_UPGRADES = { 1: { id: 'magnet', line: 'The spreader now pulls onto slots by itself' }, 2: { id: 'trolley', line: 'Faster trolley and gantry' } };
+const FREE_UPGRADES = {
+  1: { id: 'magnet', line: 'The spreader now pulls onto slots by itself', locks: 2 },
+  2: { id: 'trolley', line: 'Faster trolley and gantry', ship: 1 },
+  3: { id: 'sway', line: 'The load stops swinging sooner', ship: 2 },
+};
+const FREE_STEPS = 3;
+/** Hand over free upgrade `step` (once per career). */
+function grantFree(s, step, delay) {
+  const d = save.data;
+  const f = FREE_UPGRADES[step];
+  d.flags.freeUp = d.flags.freeUp || 0;
+  if (!f || d.flags.freeUp >= step) return false;
+  d.flags.freeUp = step;
+  const u = UPGRADES.find((x) => x.id === f.id);
+  const l = d.upgrades[f.id] || 0;
+  if (!u || l >= u.costs.length) {
+    save.checkpoint();
+    return false;
+  }
+  d.upgrades[f.id] = l + 1;
+  save.checkpoint();
+  analytics.track('free_upgrade', { step, id: f.id, ship: s.shipIndex + 1 });
+  app.after(delay, () => {
+    audio.play('sting_levelup', { vol: 0.85 });
+    app.juice.burst({ text: 'FREE UPGRADE', sub: u.name.toUpperCase(), kind: 'good', big: true });
+    app.juice.toast({ text: `${u.name}: ${f.line}`, kind: 'good', key: 'freeup' + step, dur: 4200 });
+    sdk.happytime();
+    app.upgradesChanged({ id: f.id, level: l + 1, cost: 0, free: 1 });
+  }, s);
+  return true;
+}
+/** The next thing to unlock, early in a career: always one in view on ships 1-3. */
+function nextUnlock(s) {
+  if (!s || !s.endless || s.rushHour || s.attract) return null;
+  const d = save.data;
+  const step = (d.flags.freeUp || 0) + 1;
+  const f = FREE_UPGRADES[step];
+  if (!f || step > FREE_STEPS) return null;
+  const u = UPGRADES.find((x) => x.id === f.id);
+  if (!u) return null;
+  if (f.locks) {
+    const v = Math.min(f.locks, s._locks || 0);
+    return { name: u.name, v, n: f.locks, k: v / f.locks, text: `Free ${u.name}: lock ${f.locks} boxes`, short: `Lock ${f.locks} boxes: free ${u.name}` };
+  }
+  const shipsLeft = f.ship - (d.stats.ships || 0);
+  if (shipsLeft !== 1) return null;
+  const quota = s.manifest ? s.manifest.filter((m) => !m.black && !m.returned && !m.lost).length : 0;
+  const v = Math.max(0, Math.min(quota, s.delivered - s.shipBase));
+  return { name: u.name, v, n: quota, k: quota ? v / quota : 0, text: `Free ${u.name}: load this ship`, short: `Load this ship: free ${u.name}` };
+}
 function earlyReward(s, e) {
   if (s.rushHour || !s.endless) return;
   const d = save.data;
   const n = d.stats.ships || 0;
-  const f = FREE_UPGRADES[n];
-  d.flags.freeUp = d.flags.freeUp || 0;
-  if (f && d.flags.freeUp < n) {
-    d.flags.freeUp = n;
-    const u = UPGRADES.find((x) => x.id === f.id);
-    const l = d.upgrades[f.id] || 0;
-    if (u && l < u.costs.length) {
-      d.upgrades[f.id] = l + 1;
-      save.checkpoint();
-      app.after(0.9, () => {
-        audio.play('sting_levelup', { vol: 0.85 });
-        app.juice.burst({ text: 'FREE UPGRADE', sub: u.name.toUpperCase(), kind: 'good', big: true });
-        app.juice.toast({ text: `${u.name}: ${f.line}`, kind: 'good', key: 'freeup' + n, dur: 4200 });
-        sdk.happytime();
-        app.upgradesChanged({ id: f.id, level: l + 1, cost: 0, free: 1 });
-      }, s);
-    } else save.checkpoint();
+  const step = [2, 3].find((k) => FREE_UPGRADES[k].ship === n);
+  if (step) {
+    // (a career from before the first free one moved to ship 1's second lock: it still gets it now)
+    if ((d.flags.freeUp || 0) < step - 1) d.flags.freeUp = step - 1;
+    grantFree(s, step, 3.4);
   }
   if (!e.complete && e.n <= 3) app.after(0.6, () => app.juice.toast({ text: `${e.placed} of ${e.quota} aboard. Nice try. The next ship gets a fresh clock.`, kind: 'good', key: 'earlyshort', dur: 3800 }), s);
+}
+
+/**
+ * Every box locked on ships 1-3 hits harder than the last: a rising note, a bigger shake and coin shower,
+ * a LOCK xN popup. The run's first lock is the big one (freeze, flash, confetti, PERFECT!).
+ * Returns the lock number on an early ship (0 otherwise).
+ */
+const _lockPos = new THREE.Vector3();
+function earlyLock(s, e) {
+  if (!s.endless || s.rushHour || s.attract || !(e.pts > 0)) return 0;
+  s._locks = (s._locks || 0) + 1;
+  const n = s._locks;
+  if (n === 1) {
+    const sec = app._firstInputAt != null ? Math.round((performance.now() - app._firstInputAt) / 100) / 10 : -1;
+    analytics.trackOnce('first_lock', { sec_since_first_input: sec, ship: s.shipIndex + 1, grade: e.grade || '' });
+  }
+  if (s.shipIndex > 2) return 0;
+  const j = app.juice;
+  const calm = save.data.settings.flashes === false;
+  e.cargo.mesh.getWorldPosition(_lockPos);
+  audio.play('lock', { rate: Math.min(1.9, 0.92 + 0.08 * (n - 1)), vol: 0.75 });
+  audio.play('ui_star', { rate: Math.min(2.2, 1 + 0.09 * (n - 1)), vol: 0.5, delay: 0.06 });
+  app.cams.shake(Math.min(0.55, 0.16 + 0.035 * n));
+  lockPop(n);
+  if (n === 1) {
+    // the first lock of the run: the big moment
+    app.hitStop = Math.max(app.hitStop, 0.3);
+    if (!calm) j.flash();
+    app.cams.punch(0, -0.3, 0);
+    app.cams.shake(0.5);
+    audio.play('impact_heavy', { vol: 0.8 });
+    audio.play('ui_cash', { vol: 0.8, delay: 0.2 });
+    app.fx.confetti(_lockPos.x, _lockPos.y + 1.4, _lockPos.z, [0xffd070, 0xfff2c0, 0x7ee08a], 34);
+    app.crew.react('cheer', 2.2);
+    buzz([20, 40, 30, 40, 60]);
+    app.after(0.45, () => {
+      if (!s._fpBanner) j.banner(e.grade === 'perfect' ? 'PERFECT!' : 'LOCKED IN!', 'First box aboard · keep them coming', 1500);
+    }, s);
+  } else if (n % 3 === 0) app.fx.confetti(_lockPos.x, _lockPos.y + 1.2, _lockPos.z, [0xffd070, 0xfff2c0], 16);
+  // the first free upgrade: two boxes in, well inside the first half minute
+  const f = FREE_UPGRADES[1];
+  if (f.locks && n >= f.locks) grantFree(s, 1, 1.1);
+  return n;
+}
+
+/** LOCK xN: a counter that pops bigger with every early lock. */
+function lockPop(n) {
+  let el = $('lockpop');
+  if (!el) {
+    el = h('div#lockpop');
+    $('ui').appendChild(el);
+  }
+  el.innerHTML = n === 1 ? '<b>LOCKED!</b>' : `<b>LOCK</b><i>×${n}</i>`;
+  el.style.setProperty('--k', String(Math.min(1.6, 1 + 0.08 * (n - 1))));
+  el.classList.remove('go');
+  void el.offsetWidth;
+  el.classList.add('go');
+}
+
+/**
+ * Ships 1-3: the clock (with a hurry pulse under 20 s and the speed bonus it is worth) and the next
+ * free unlock with its progress, in one small bar under the top edge.
+ */
+function updateEarlyBar() {
+  const s = app.session;
+  let el = $('earlybar');
+  const on = s && app.mode === 'play' && s.phase === 'play' && s.early && s.early() && !s.prehooked;
+  document.body.classList.toggle('hurry', !!(on && s.time > 0 && s.time < 20));
+  if (!on) {
+    if (el) el.classList.add('hidden');
+    return;
+  }
+  if (!el) {
+    el = h('div#earlybar', h('div.eb-clock', h('span.eb-t'), h('span.eb-b')), h('div.eb-next', h('span.eb-n'), h('div.eb-bar', h('i'))));
+    $('ui').appendChild(el);
+  }
+  el.classList.remove('hidden');
+  const t = Math.max(0, s.time);
+  const txt = fmtTime(Math.ceil(t));
+  const q = el.querySelector('.eb-t');
+  if (q.textContent !== txt) q.textContent = txt;
+  const bonus = `SPEED BONUS +$${fmtNum(Math.round(t * 3 * 0.3))}`;
+  const b = el.querySelector('.eb-b');
+  if (b.textContent !== bonus) b.textContent = bonus;
+  el.classList.toggle('hurry', t < 20);
+  const nu = nextUnlock(s);
+  const nx = el.querySelector('.eb-next');
+  nx.classList.toggle('hidden', !nu);
+  if (nu) {
+    const lbl = `NEXT: FREE ${nu.name.toUpperCase()} · ${nu.v}/${nu.n}`;
+    const nn = el.querySelector('.eb-n');
+    if (nn.textContent !== lbl) nn.textContent = lbl;
+    el.querySelector('.eb-bar i').style.width = `${Math.round(nu.k * 100)}%`;
+  }
+}
+
+/**
+ * Ship 1 sails: the horn (the session blows it), the camera pulls back to watch her go, confetti over
+ * her deck and a big payout counter that rolls up.
+ */
+function shipOneDeparture(s, e, cash) {
+  const first = !save.data.flags.departed;
+  save.data.flags.departed = true;
+  analytics.track('ship_1_departure', { first_ever: first ? 1 : 0, full: e.complete ? 1 : 0, placed: e.placed, quota: e.quota, sec: Math.round(s.elapsed - (s._dockedAt || 0)), speed_bonus: e.speed || 0, cash });
+  if (!e.early) return;
+  const j = app.juice;
+  const p = s.ship.group.position;
+  app.cams.pull(4.2);
+  app.crew.react('cheer', 3);
+  audio.play('sax_combo', { delay: 0.5, vol: 0.85 });
+  for (let i = 0; i < 3; i++) app.after(0.2 + i * 0.35, () => app.fx.confetti(p.x + (i - 1) * 6, p.y + 9, p.z + (i - 1) * 3, [0xffd070, 0xfff2c0, 0x7ee08a, 0x6ec8ff], 30), s);
+  let el = $('payout');
+  if (el) el.remove();
+  // the whole ship's takings: every box, the ship bonus, the speed bonus
+  const total = s._money0 != null ? Math.max(cash, save.data.money - s._money0) : cash;
+  if (!total) return;
+  const speedCash = Math.round((e.speed || 0) * 0.3 * (s.mods.payMul || 1) * nightPay(s));
+  el = h('div#payout', h('div.po-t', e.complete ? 'SHIP 1 LOADED · TOTAL PAY' : 'SHIP 1 · TOTAL PAY'), h('div.po-v', '+$0'), speedCash && e.complete ? h('div.po-s', `incl. speed bonus +$${fmtNum(speedCash)}`) : null);
+  $('ui').appendChild(el);
+  const v = el.querySelector('.po-v');
+  const t0 = performance.now();
+  const roll = () => {
+    if (!el.isConnected) return;
+    const k = Math.min(1, (performance.now() - t0) / 1300);
+    v.textContent = `+$${fmtNum(Math.round(total * (1 - Math.pow(1 - k, 3))))}`;
+    if (k < 1) requestAnimationFrame(roll);
+    else {
+      el.classList.add('done');
+      setTimeout(() => el.classList.add('out'), 1500);
+      setTimeout(() => el.remove(), 2000);
+    }
+  };
+  requestAnimationFrame(roll);
 }
 
 /** Which lifetime ships get their own ship_N_complete event: every one of the first ten, then milestones. */
@@ -1760,6 +1931,7 @@ function recordEpisode(s, key, outcome) {
 
 function bindSession(s) {
   const j = app.juice;
+  s._money0 = save.data.money;
   s.on('grab', () => {
     if (app.coach && !(s.mods && s.mods.autoLock)) app.coach.onUse('grab', controlScheme());
     buzz(18);
@@ -1842,6 +2014,7 @@ function bindSession(s) {
     save.checkpoint();
     trackShipDone(s, e);
     earlyReward(s, e);
+    if (s.endless && !s.rushHour && e.n === 1) shipOneDeparture(s, e, cash);
     if (s.rushHour) {
       if (e.complete) {
         j.toast({ text: `SHIP FULL · +${RUSH.bonus}s on the clock`, kind: 'good', key: 'rushship', dur: 2200 });
@@ -1849,6 +2022,7 @@ function bindSession(s) {
       }
     } else if (s.endless && app._oneMore && app._oneMore.s === s && !app._oneMore.done) finishOneMore(s, e, cash);
     else if (s.endless && nightShips(s) >= SHIFT_SHIPS) endShift(s, e, cash);
+    else if (e.n === 1 && e.early) app.after(3.2, () => app.session === s && showShipCard(s, e, cash), s);
     else showShipCard(s, e, cash);
     // the weekly series: full ships, and the big ones
     if (e.complete) weeklyAdd('ships', 1);
@@ -2099,10 +2273,11 @@ function bindSession(s) {
       app.cams.shake(0.35);
       if (!s.rookieLeft) s.refreshMods();
     }
-    // the main shift pays per box, straight into the wallet
+    const lockN = earlyLock(s, e);
+    // the main shift pays per box, straight into the wallet (early locks: a bigger shower each time)
     if (s.endless && e.pts > 0) {
       e.cargo.mesh.getWorldPosition(_tmp);
-      earn(Math.round(e.pts * 0.25 * (s.mods.payMul || 1) * nightPay(s)) + (rookie ? 50 : 0), _tmp.clone(), rookie ? 3 : 1);
+      earn(Math.round(e.pts * 0.25 * (s.mods.payMul || 1) * nightPay(s)) + (rookie ? 50 : 0) + (lockN ? 10 * lockN : 0), _tmp.clone(), lockN ? Math.min(6, 2 + lockN * 0.5) : rookie ? 3 : 1);
     }
     app.coach.onPlaced();
     const beat = SHIFT_BEATS[s.level.id];
@@ -2118,6 +2293,7 @@ function bindSession(s) {
   });
   // the first box of a career: the big moment, a beat of slow motion, the crew cheers
   s.on('firstPerfect', (e) => {
+    s._fpBanner = true;
     app.hitStop = Math.max(app.hitStop, 0.34);
     app.cams.punch(0, -0.32, 0);
     app.cams.shake(0.45);
@@ -3182,7 +3358,9 @@ function bindGlobalInput() {
   window.addEventListener('pagehide', endSession);
   // funnel: the first deliberate input
   const firstInput = (kind) => {
-    if (app.mode === 'play') analytics.trackOnce('first_input', { kind, ms: Math.round(performance.now()) });
+    if (app.mode !== 'play') return;
+    if (app._firstInputAt == null) app._firstInputAt = performance.now();
+    analytics.trackOnce('first_input', { kind, ms: Math.round(performance.now()) });
   };
   window.addEventListener('keydown', () => firstInput('key'), { capture: true });
   window.addEventListener('pointerdown', (e) => firstInput(e.pointerType || 'pointer'), { capture: true });
@@ -3515,6 +3693,7 @@ function tick(raw) {
   // the opening camera move waits while paused, and hurries once the player steers
   updateOpening(raw);
   updateJobLine(raw);
+  updateEarlyBar(raw);
   dodgeToasts(raw);
   updateRushTag();
   if (app._powerDip > 0) {

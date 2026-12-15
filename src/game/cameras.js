@@ -6,6 +6,7 @@ import { clamp, damp, ease, lerp, noise1 } from '../core/util.js';
 const _f = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _l = new THREE.Vector3();
+const _pp = new THREE.Vector3();
 const _off = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
@@ -48,6 +49,12 @@ export class CameraRig {
     this.kick.x += x;
     this.kick.y += y;
     this.kick.z += z;
+  }
+
+  /** Pull back from the action for a few seconds (a ship sailing), then ease back in. */
+  pull(dur = 4) {
+    this.pullDur = dur;
+    this.pullT = 0;
   }
 
   setMode(mode, blendTime = 0.7) {
@@ -218,6 +225,17 @@ export class CameraRig {
     } else if (this.mode === 'free') pose = { pos: this.pos, look: this.look, up: this.up, fov: this.fov };
     else pose = this._menu(dt);
 
+    if (this.pullDur && pose && this.mode === 'chase') {
+      this.pullT += dt;
+      const k = this.pullT / this.pullDur;
+      if (k >= 1) this.pullDur = 0;
+      else {
+        const w = ease.inOutSine(k < 0.25 ? k / 0.25 : k > 0.7 ? (1 - k) / 0.3 : 1);
+        _pp.subVectors(pose.pos, pose.look).multiplyScalar(1 + 0.5 * w).add(pose.look);
+        _pp.y += 3 * w;
+        pose = { pos: _pp, look: pose.look, up: pose.up, fov: pose.fov + 4 * w };
+      }
+    }
     if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / (this.blendTime || 0.7));
       const e = ease.inOutCubic(this.blend);

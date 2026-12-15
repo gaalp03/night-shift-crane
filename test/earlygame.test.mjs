@@ -34,7 +34,7 @@ test('the ramp: ship 1 is three plain boxes, ships 2-3 four with time to spare, 
   }
 });
 
-test('ship 1 cannot run out: the clock waits; ship 2 gets extra time once, then sails', { skip, timeout: 300000 }, async () => {
+test('ship 1 cannot fail: a 75 s clock that waits three times, then she sails (and counts); ship 2 gets extra time once, then sails', { skip, timeout: 300000 }, async () => {
   const page = await game.open({ width: 1280, height: 720, ramp: true });
   try {
     const r = await page.evaluate(() => {
@@ -43,13 +43,16 @@ test('ship 1 cannot run out: the clock waits; ship 2 gets extra time once, then 
       const out = {};
       N.app.warming = true;
       N.sim(0.5);
+      out.t0 = s.timeTotal;
       for (let i = 0; i < 3; i++) {
         s.time = 0.05;
         N.sim(1);
       }
       out.s1 = { phase: s.phase, ship: s.shipIndex, time: s.time };
-      // now let ship 1 finish (sails with what is aboard via the swap) and run ship 2's clock out
-      s._beginSwap({ timeout: true });
+      // (after its extensions ship 1 sails anyway, and it still counts: ship_1_complete)
+      s.time = 0.05;
+      N.sim(1);
+      out.s1end = { phase: s.phase, ev: N.app.analytics.log.map((e) => e.name).filter((n) => /ship_1|first_ship/.test(n)) };
       let g = 0;
       while ((s.shipIndex !== 1 || s.phase !== 'play') && g++ < 600) N.sim(0.1);
       s.time = 0.05;
@@ -62,7 +65,10 @@ test('ship 1 cannot run out: the clock waits; ship 2 gets extra time once, then 
     });
     assert.equal(r.s1.ship, 0);
     assert.equal(r.s1.phase, 'play');
-    assert.ok(r.s1.time > 30, 'ship 1 waits: ' + r.s1.time);
+    assert.equal(r.t0, 75, 'ship 1 has a short clock');
+    assert.ok(r.s1.time > 20, 'ship 1 waits: ' + r.s1.time);
+    assert.equal(r.s1end.phase, 'swap');
+    assert.deepEqual(r.s1end.ev, ['ship_1_complete', 'ship_1_departure', 'first_ship_done']);
     assert.equal(r.s2a.ship, 1);
     assert.ok(r.s2a.time > 30, 'ship 2: extra time ' + r.s2a.time);
     assert.ok(r.s2b.phase !== 'play' || r.s2b.ship !== 1, 'then she sails: ' + JSON.stringify(r.s2b));
@@ -72,7 +78,7 @@ test('ship 1 cannot run out: the clock waits; ship 2 gets extra time once, then 
   }
 });
 
-test('a new player: one line for the first action; the first two ships each give a free upgrade', { skip, timeout: 300000 }, async () => {
+test('a new player: one line for the first action; two locks give a free upgrade, then ships 1 and 2 each another', { skip, timeout: 300000 }, async () => {
   const page = await game.open({ width: 1280, height: 720, ramp: true });
   try {
     await injectDriver(page);
@@ -83,17 +89,25 @@ test('a new player: one line for the first action; the first two ships each give
       const out = { hint: (document.querySelector('#jobline .j2.first') || {}).textContent || '' };
       N.app.warming = true;
       N.sim(0.5);
+      const up0 = { ...d.upgrades };
       Q.press('Space');
       N.sim(1);
       out.hintGone = !!N.save.data.flags.firstDrop;
-      const up0 = { ...d.upgrades };
+      out.next = (document.querySelector('#jobline .j3') || {}).textContent || '';
+      // two boxes locked (the first one just went down): the first free upgrade, inside the first half minute
+      out.after1lock = { ...d.upgrades };
+      const c = s.cargos[0];
+      s.emit('placed', { cargo: c, pts: 40, grade: 'good' });
+      N.sim(2);
+      out.after2locks = { ...d.upgrades };
+      out.bar = (document.querySelector('#earlybar .eb-n') || {}).textContent || '';
       s._beginSwap({ timeout: true });
       N.sim(3);
       out.after1 = { ...d.upgrades };
       let g = 0;
       while ((s.shipIndex !== 1 || s.phase !== 'play') && g++ < 600) N.sim(0.1);
       s._beginSwap({ timeout: true });
-      N.sim(3);
+      N.sim(4);
       out.after2 = { ...d.upgrades };
       out.up0 = up0;
       out.ev = N.app.analytics.log.filter((e) => e.name === 'upgrade_bought').map((e) => e.p.id);
@@ -101,9 +115,13 @@ test('a new player: one line for the first action; the first two ships each give
     });
     assert.match(r.hint, /SPACE.*box/);
     assert.ok(r.hintGone);
-    assert.equal((r.after1.magnet || 0) - (r.up0.magnet || 0), 1, JSON.stringify(r));
-    assert.equal((r.after2.trolley || 0) - (r.up0.trolley || 0), 1, JSON.stringify(r));
-    assert.deepEqual(r.ev, ['magnet', 'trolley']);
+    assert.match(r.next, /Lock 2 boxes: free Magnet Assist/i);
+    assert.equal((r.after1lock.magnet || 0) - (r.up0.magnet || 0), 0, JSON.stringify(r));
+    assert.equal((r.after2locks.magnet || 0) - (r.up0.magnet || 0), 1, JSON.stringify(r));
+    assert.match(r.bar, /NEXT: FREE DRIVE MOTORS/);
+    assert.equal((r.after1.trolley || 0) - (r.up0.trolley || 0), 1, JSON.stringify(r));
+    assert.equal((r.after2.sway || 0) - (r.up0.sway || 0), 1, JSON.stringify(r));
+    assert.deepEqual(r.ev, ['magnet', 'trolley', 'sway']);
     assert.deepEqual(page.errors, []);
   } finally {
     await page.context().close().catch(() => {});

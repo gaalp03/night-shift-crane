@@ -51,7 +51,10 @@ const EARLY_CATCH = [
   { radius: 1.6, height: 2.4, tol: 1.3 },
 ];
 // an early ship's clock: ship 1 waits for you (it never sails short), ships 2-3 give extra time once
-const EARLY_EXTRA = [45, 40, 40];
+const EARLY_EXTRA = [30, 40, 40];
+/** Ship 1's clock: short enough to feel the hurry, and it never fails (extensions, then she sails anyway). */
+const SHIP1_TIME = 75;
+const SHIP1_EXTENSIONS = 3;
 const _vs = new THREE.Vector3();
 // keyboard (digital) steering: trolley / gantry acceleration and braking x this — a tap moves the crane
 // a useful step and it stops where the key is let go
@@ -231,6 +234,7 @@ export class Session extends Emitter {
     this.phase = 'play';
     this._newTally();
     if (this.endless) this.time = this.timeTotal = this.rushHour ? RUSH.time : this.level.roundTime * this.mods.timeMul;
+    if (this.early() && this.shipIndex === 0) this.time = this.timeTotal = SHIP1_TIME;
     this.emit('start');
   }
 
@@ -2206,8 +2210,10 @@ export class Session extends Emitter {
       // a ship never waits: when its clock runs out it sails with whatever is aboard
       // (except early on: ship 1 always waits, ships 2-3 get extra time once)
       const e = this.early() ? EARLY_EXTRA[this.shipIndex] : 0;
-      if (e && (this.shipIndex === 0 || !this._extraUsed)) {
+      this._extraN = this._extraN || 0;
+      if (e && (this.shipIndex === 0 ? this._extraN < SHIP1_EXTENSIONS : !this._extraUsed)) {
         this._extraUsed = true;
+        this._extraN++;
         this.time = e;
         this.timeTotal = Math.max(this.timeTotal, e);
         audio.play('ui_confirm');
@@ -2252,6 +2258,8 @@ export class Session extends Emitter {
     const quota = this.manifest.filter((m) => !m.black && !m.returned && !m.lost).length;
     const placed = Math.max(0, this.delivered - this.shipBase);
     const complete = !o.timeout && placed >= quota;
+    // how much of the clock was left: a full early ship shows it as a speed bonus
+    const speed = complete && !this.rushHour ? Math.round(Math.max(0, this.time) * 3) : 0;
     // full ships in a row raise the ship bonus: keep going and it keeps paying more
     this.fullStreak = complete ? (this.fullStreak || 0) + 1 : 0;
     if (complete) this.fullShips = (this.fullShips || 0) + 1;
@@ -2306,7 +2314,7 @@ export class Session extends Emitter {
     if (o.timeout && !complete) this.combo = 0;
     audio.play('horn_ship', { pos: this.ship.group.position });
     audio.play(complete ? 'sting_win' : 'ui_warn', { delay: 0.3 });
-    this.emit('shipDone', { n: this.shipIndex + 1, bonus, complete, placed, quota, timeLeft: Math.max(0, this.time), streak: this.fullStreak, streakMul, storm, vip, goal, nextStorm: !!(this._nextShip && this._nextShip.def.storm) });
+    this.emit('shipDone', { n: this.shipIndex + 1, bonus, complete, placed, quota, timeLeft: Math.max(0, this.time), streak: this.fullStreak, streakMul, speed, early: !!this.early(), storm, vip, goal, nextStorm: !!(this._nextShip && this._nextShip.def.storm) });
     const smug = this._sweep();
     if (smug) this.emit('smuggled', { n: smug });
     // anything loose rides away lashed down
@@ -2356,6 +2364,7 @@ export class Session extends Emitter {
         this.cargos = this.cargos.filter((c) => c.state !== 'gone');
         ship.dispose();
         this.shipIndex++;
+        this._extraN = 0;
         this._extraUsed = false;
         this.shipBase = this.delivered;
         const pre = this._nextShip;
