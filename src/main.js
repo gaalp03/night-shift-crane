@@ -756,7 +756,8 @@ function dodgeToasts(raw) {
   test(s.rig.sprPos);
   if (s.rig.carry) test(s.rig.carry.mesh.getWorldPosition(_dv));
   if (s.guideSlot) test(s.guideSlot);
-  const want = hitX == null ? '' : hitX > window.innerWidth / 2 ? 'dodgeL' : 'dodgeR';
+  // (a near-tie goes right: the wind gauge and the pad live on the left)
+  const want = hitX == null ? '' : hitX > window.innerWidth * 0.6 ? 'dodgeL' : 'dodgeR';
   if (want === D.side || (D.hold > 0 && !want)) return;
   el.classList.remove('dodgeL', 'dodgeR');
   if (want) el.classList.add(want);
