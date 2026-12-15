@@ -1567,7 +1567,7 @@ function grantFree(s, step, delay) {
 }
 /** The next thing to unlock, early in a career: always one in view on ships 1-3. */
 function nextUnlock(s) {
-  if (!s || !s.endless || s.rushHour || s.attract) return null;
+  if (!s || !s.endless || s.rushHour || s.attract || !s.early()) return null;
   const d = save.data;
   const step = (d.flags.freeUp || 0) + 1;
   const f = FREE_UPGRADES[step];
@@ -1611,7 +1611,7 @@ function earlyLock(s, e) {
     const sec = app._firstInputAt != null ? Math.round((performance.now() - app._firstInputAt) / 100) / 10 : -1;
     analytics.trackOnce('first_lock', { sec_since_first_input: sec, ship: s.shipIndex + 1, grade: e.grade || '' });
   }
-  if (s.shipIndex > 2) return 0;
+  if (s.shipIndex > 2 || !s.early()) return 0;
   const j = app.juice;
   const calm = save.data.settings.flashes === false;
   e.cargo.mesh.getWorldPosition(_lockPos);
