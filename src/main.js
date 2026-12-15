@@ -780,7 +780,7 @@ function updateDrop(s) {
   // one-finger touch: always on screen, any orientation; desktop: the first box only; manual: the pad's own button
   const show = !s.attract && s.phase === 'play' && !manual && (app.touchMode || ((stage === 0 || first) && carry));
   if (!show) return app.hud.setDrop({ show: false });
-  const quota = s.endless ? s.level.manifest.filter((m) => !m.black && !m.returned).length : s.quota;
+  const quota = s.endless ? s.level.manifest.filter((m) => !m.black && !m.returned && !m.lost).length : s.quota;
   const done = s.endless ? s.delivered - (s.shipBase || 0) : s.delivered;
   const label = carry ? 'DROP' : g && g.ready ? 'GRAB' : `${Math.max(0, done)}/${quota}`;
   const ready = carry ? stage === 0 || first || !!(seat && seat.seated && seat.valid) : !!(g && g.ready);

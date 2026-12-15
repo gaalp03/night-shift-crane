@@ -1624,6 +1624,8 @@ export class Session extends Emitter {
     let again = false;
     if (this.endless && !c.preload && !c.black && !c.discharge && this.phase === 'play' && !c.requeued) {
       c.requeued = true;
+      // (the lost box's own line is struck off: its replacement takes its place in the count)
+      if (c.spec) c.spec.lost = true;
       this.manifest.push({ zone: c.zone, type: c.type === 'long' ? 'long' : c.type });
       again = true;
     }
@@ -1635,6 +1637,16 @@ export class Session extends Emitter {
       if (this.stormLosses >= STORM_LOSSES) this._stormSail = true;
     }
     // (a lost box costs its bonus and the combo — never the shift)
+  }
+
+  /** An early ship's stray box goes back to the trucks: no penalty, its line comes round again. */
+  _recoverLoose(c, pos) {
+    if (c.spec) c.spec.lost = true;
+    this._removeCargo(c);
+    this.manifest.push({ zone: c.zone, type: c.type === 'long' ? 'long' : c.type });
+    this.ctx.fx.dust(pos.x, pos.y, pos.z, 12, 0x7a8086, 3);
+    this.emit('toast', { text: 'The dock crew put it back on a truck. Try again!', kind: 'info', key: 'recover' });
+    this.emit('recovered', { cargo: c });
   }
 
   _removeCargo(c) {
@@ -1853,6 +1865,12 @@ export class Session extends Emitter {
         if (upY < 0.93 || !reach) c.sideT += h * (upY < 0.6 ? 1.4 : 1);
         else c.sideT = 0;
         if (!c.settled && c.restT > 0.55) this._settleLoose(c);
+        // early ships: a box left lying where it does not count (the quay, a wrong spot) is put back on
+        // a truck by the dock crew after a moment — a newcomer is never stuck with a box they cannot fix
+        if (c.settled && !c.counted && c.restT > 2.5 && this.early() && this.phase === 'play' && !c.black && !c.preload && !c.discharge && !c.returning && this.rig.carry !== c) {
+          this._recoverLoose(c, new THREE.Vector3(t.x, t.y, t.z));
+          continue;
+        }
         if (c.sideT > 3.6) {
           // lying on its side: a write-off
           const pos = new THREE.Vector3(t.x, t.y, t.z);
@@ -2231,7 +2249,7 @@ export class Session extends Emitter {
     this.swapRate = 1;
     this.swapStage = 0;
     this.stats.ships++;
-    const quota = this.manifest.filter((m) => !m.black && !m.returned).length;
+    const quota = this.manifest.filter((m) => !m.black && !m.returned && !m.lost).length;
     const placed = Math.max(0, this.delivered - this.shipBase);
     const complete = !o.timeout && placed >= quota;
     // full ships in a row raise the ship bonus: keep going and it keeps paying more
@@ -2691,7 +2709,7 @@ export class Session extends Emitter {
       strikes: this.strikes,
       maxStrikes: this.maxStrikes,
       delivered: this.delivered,
-      quota: this.endless ? this.manifest.filter((m) => !m.black && !m.returned).length : this.quota,
+      quota: this.endless ? this.manifest.filter((m) => !m.black && !m.returned && !m.lost).length : this.quota,
       mult: this.multFor(this.combo),
       onFire: !!this.onFire,
       shipDelivered: this.delivered - this.shipBase,
