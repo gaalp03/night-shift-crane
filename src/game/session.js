@@ -43,6 +43,15 @@ const CLANGS = ['CLANG!', 'BONG!', 'KLONK!', 'WHAM!', 'CRUNCH!'];
 const SNAP = { radius: 2.6, height: 3.2, align: 0.32 };
 /** How far off its slot (m, across the deck) and how high above the deck the opening box may be let go and still land in it. */
 const OPENING_CATCH = { radius: 3.2, height: 4.5 };
+// a night's first three ships forgive: let go of a box near its marked slot and it lands there,
+// and the lock window is wider (ship 1, 2, 3); from ship 4 it is the player's skill
+const EARLY_CATCH = [
+  { radius: 3.2, height: 4.5, tol: 1.6 },
+  { radius: 2.2, height: 3.2, tol: 1.45 },
+  { radius: 1.6, height: 2.4, tol: 1.3 },
+];
+// an early ship's clock: ship 1 waits for you (it never sails short), ships 2-3 give extra time once
+const EARLY_EXTRA = [45, 40, 40];
 const _vs = new THREE.Vector3();
 // keyboard (digital) steering: trolley / gantry acceleration and braking x this — a tap moves the crane
 // a useful step and it stops where the key is let go
@@ -259,7 +268,8 @@ export class Session extends Emitter {
 
   /** A seat's lock window: a tight-slot box has a narrower one. */
   _tolFor(c) {
-    return this.lockTol * (c && c.tight ? TIGHT_TOL : 1);
+    const e = this.early();
+    return this.lockTol * (c && c.tight ? TIGHT_TOL : 1) * (e ? e.tol : 1);
   }
 
   /** Upgrades bought mid-run take effect at once. */
@@ -727,7 +737,7 @@ export class Session extends Emitter {
     if (this.attract) return 0;
     if (!this._firstLockDone) return 1;
     if (!this.endless) return 0;
-    const base = this.shipIndex === 0 ? 1 : this.shipIndex === 1 ? 0.5 : 0;
+    const base = this.shipIndex <= 1 ? 1 : this.shipIndex === 2 ? 0.6 : 0;
     // (a newcomer who is struggling keeps the full assist a ship longer: assistBoost = up to which ship)
     return (this.assistBoost || 0) > this.shipIndex ? 1 : base;
   }
@@ -932,6 +942,33 @@ export class Session extends Emitter {
    * The opening box's wide catch: released within OPENING_CATCH of the slot it hung over (and not far
    * above it), it is set down in that slot — the first thing a new operator does always lands.
    */
+  /** The early-ship easing for the ship on the berth (null from ship 4, in Rush Hour and classic shifts). */
+  early() {
+    if (!this.endless || this.rushHour || this.attract) return null;
+    return EARLY_CATCH[this.shipIndex] || null;
+  }
+
+  /**
+   * An early ship's wide catch: let go of an ordinary box within reach of the slot the ghost marks
+   * (and not far above it), and it is set down there.
+   */
+  _earlySeat(c) {
+    const e = this.early();
+    const g = this.guideCell;
+    if (!e || !g || this.phase !== 'play' || !c || c.long || c.discharge || c.black || c.returning || c.weighed === 'mismatch' || (c.check && !c.weighed)) return null;
+    const ship = this.ship;
+    const t = ship.height(g.r, g.b);
+    if (t >= ship.maxTiers || this._ruleProblem(c, g.r, g.b) || !this._zoneOk(c, g.r, g.b)) return null;
+    const bottom = this.rig.bottomWorld(_v);
+    const l = ship.worldToLocal(bottom, _v2);
+    const cell = ship.cellLocal(g.r, g.b, t);
+    const d = Math.hypot(l.x - cell.x, l.z - cell.z);
+    const gap = l.y - (DIM.DECK_Y + 0.12 + t * DIM.CONT_H);
+    if (d > e.radius || gap > e.height || gap < -0.8) return null;
+    const grade = d < 0.5 ? 'perfect' : d < 1.2 ? 'great' : 'good';
+    return { kind: 'ship', r: g.r, b: g.b, t, dx: 0, dz: 0, gap: 0, err: 0, problem: null, zoneOk: true, seated: true, valid: true, grade };
+  }
+
   _openingSeat(c) {
     const pc = this._prehookCell;
     if (!pc || c !== this.prehooked || c.scored || this.phase !== 'play') return null;
@@ -1195,7 +1232,7 @@ export class Session extends Emitter {
     const c = rig.carry;
     if (!c) return;
     // the night's very first box (it hung over its slot): let go anywhere near and it finds the slot
-    const opening = this._openingSeat(c);
+    const opening = this._openingSeat(c) || this._earlySeat(c);
     if (opening) {
       rig.detach();
       audio.play('unlock', { pos: rig.sprPos });
@@ -1579,7 +1616,8 @@ export class Session extends Emitter {
     this.combo = 0;
     this.stats.lost++;
     this.strikes++;
-    this.score += Math.round(SCORE.lost * this.mods.lossMul);
+    // (ship 1 of a night: a dropped box just comes round again, no penalty)
+    if (!(this.early() && this.shipIndex === 0)) this.score += Math.round(SCORE.lost * this.mods.lossMul);
     audio.play('strike', { delay: 0.25 });
     let again = false;
     if (this.endless && !c.preload && !c.black && !c.discharge && this.phase === 'play' && !c.requeued) {
@@ -2118,11 +2156,11 @@ export class Session extends Emitter {
     if (this.phase !== 'play') return;
     // low-time warnings
     if (!this.endless || this.time > 0) {
-      if (this.time <= 10.4 && this.time > 0 && this.cool.tick < 0) {
+      if (this.time <= 10.4 && this.time > 0 && this.cool.tick < 0 && !(this.early() && this.shipIndex === 0)) {
         this.cool.tick = 1;
         audio.play('tick_alarm', { rate: this.time < 5 ? 1.25 : 1 });
       }
-      if (this.time <= 30 && !this._warn30 && this.timeTotal > 60) {
+      if (this.time <= 30 && !this._warn30 && this.timeTotal > 60 && !(this.early() && this.shipIndex === 0)) {
         this._warn30 = true;
         audio.play('ui_warn');
         this.emit('toast', { text: this.rushHour ? '30 s left on the clock!' : '30 s to departure!', kind: 'warn' });
@@ -2146,6 +2184,16 @@ export class Session extends Emitter {
     }
     if (this.time <= 0 && this.phase === 'play') {
       // a ship never waits: when its clock runs out it sails with whatever is aboard
+      // (except early on: ship 1 always waits, ships 2-3 get extra time once)
+      const e = this.early() ? EARLY_EXTRA[this.shipIndex] : 0;
+      if (e && (this.shipIndex === 0 || !this._extraUsed)) {
+        this._extraUsed = true;
+        this.time = e;
+        this.timeTotal = Math.max(this.timeTotal, e);
+        audio.play('ui_confirm');
+        this.emit('extraTime', { sec: e, ship: this.shipIndex + 1 });
+        return;
+      }
       if (this.rushHour) this._finish(true, 'rush');
       else if (this.endless) this._beginSwap({ timeout: true });
       else this._finish(this.delivered >= Math.ceil(this.quota * 0.6), 'time');
@@ -2160,6 +2208,7 @@ export class Session extends Emitter {
     if (this.onShip) def = this.onShip(def, this.shipIndex + 1) || def;
     const keep = this.ship;
     this.shipIndex++;
+    this._extraUsed = false;
     this._makeHull(def);
     const next = this.ship;
     this.shipIndex--;
@@ -2287,6 +2336,7 @@ export class Session extends Emitter {
         this.cargos = this.cargos.filter((c) => c.state !== 'gone');
         ship.dispose();
         this.shipIndex++;
+        this._extraUsed = false;
         this.shipBase = this.delivered;
         const pre = this._nextShip;
         this._nextShip = null;
@@ -2461,7 +2511,7 @@ export class Session extends Emitter {
           const prob = this._ruleProblem(c, r, b);
           if (prob === 'full') continue;
           const t = c.long ? ship.pairHeight(r, b) : ship.height(r, b);
-          const cell = { pos: c.long ? ship.pairLocal(r, b, t) : ship.cellLocal(r, b, t), color: zoneColor(c.zone === 'ANY' ? ship.zoneOf(r, b) : c.zone), ok: !prob, best: false, long: c.long };
+          const cell = { rb: { r, b }, pos: c.long ? ship.pairLocal(r, b, t) : ship.cellLocal(r, b, t), color: zoneColor(c.zone === 'ANY' ? ship.zoneOf(r, b) : c.zone), ok: !prob, best: false, long: c.long };
           if (c.zone === 'ANY' && ship.zoneOf(r, b) === 'ANY') cell.color = 0x9fd8ff;
           if (c.black) cell.color = 0x6dffd9;
           cells.push(cell);
@@ -2472,8 +2522,10 @@ export class Session extends Emitter {
           }
         }
       }
+      this.guideCell = null;
       if (best) {
         best.best = true;
+        this.guideCell = best.rb;
         this.guideSlot = ship.localToWorld(best.pos, this._guideV || (this._guideV = new THREE.Vector3()));
       }
       // no legal cell anywhere aboard: never a silent dead end — after a moment the box is marked to
@@ -2515,6 +2567,8 @@ export class Session extends Emitter {
         c.mesh.updateWorldMatrix(true, false);
         tags.push({ pos: new THREE.Vector3(0, c.hy, 0).applyMatrix4(c.mesh.matrixWorld), kind });
       }
+      // early ships: a big bobbing marker over the slot the box should go to
+      if (rig.carry && this.guideSlot && this.guideCell && this.early() && !rig.carry.discharge && !rig.carry.returning) tags.push({ pos: this.guideSlot.clone(), kind: 'pick', size: 2.6 });
       if (rig.carry && rig.carry.discharge) {
         for (const tr of this.trucks) if (tr.purpose === 'collect' && tr.parked && !tr.cargo) tags.push({ pos: tr.bedCenter(0, new THREE.Vector3()), kind: 'out' });
       }

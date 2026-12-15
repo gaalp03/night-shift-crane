@@ -29,9 +29,9 @@ export const NOVELTIES = {
 
 /** When each wrinkle is guaranteed to appear first (0-based ship of the night). */
 export const SCHEDULE = [
-  { n: 1, add: ['heavy', 'check'] },
+  { n: 1, add: ['heavy'] },
   { n: 2, add: ['fragile', 'goal'] },
-  { n: 3, add: ['long', 'reefer'] },
+  { n: 3, add: ['long', 'reefer', 'check'] },
   { n: 4, add: ['storm'] },
   { n: 5, add: ['gusts', 'bonus'] },
   { n: 6, add: ['rush', 'gull'] },

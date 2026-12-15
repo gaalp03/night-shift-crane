@@ -639,6 +639,8 @@ async function runIntro(level, s, opts = {}) {
     // tonight's episode of the Pier Seven file rides in on the second ship
     s.onShip = (def, n) => livery(berthShip(injectEpisode(def, n), s));
     if (opts.first || (save.data.flags.coach || 0) === 0) s.prehook(!!opts.first);
+    // a brand-new operator: one line that says what to do first (gone with the first drop)
+    if (!save.data.flags.played && !save.data.flags.firstDrop) showFirstHint(s);
     // the first night opens on the box nobody listed
     if (s.storyOpening) {
       app.radio.say(OPENING_CALL, { urgent: true, key: 'opening' });
@@ -1413,6 +1415,23 @@ function showBootStrip(dur = 3000, tries = 0) {
   }, dur);
 }
 
+/** The very first action, in one line: drop the hanging box onto the ship. */
+function showFirstHint(s) {
+  hideFirstHint();
+  const sc = controlScheme();
+  const how = sc === 'touch' || sc === 'pad' ? 'Tap <b>DROP</b>' : sc === 'gamepad' ? 'Press <b>A</b>' : sc === 'mouse' ? '<b>Click</b>' : 'Press <b>SPACE</b>';
+  const el = h('div#firsthint', { html: `${how} to set the box down on the ship` });
+  $('ui').appendChild(el);
+  app._firstHint = s;
+}
+function hideFirstHint() {
+  const el = $('firsthint');
+  if (!el) return;
+  save.data.flags.firstDrop = true;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 400);
+}
+
 /** The opening's manifest: a small card, and a stamp slammed onto it. */
 function showManifestStamp(s) {
   const old = $('manifestcard');
@@ -1514,6 +1533,36 @@ function endSession() {
   const sec = Math.round(performance.now() / 1000);
   analytics.track('session_end', { duration_s: sec, ships: app.session && app.session.stats ? app.session.stats.ships : 0, money: save.data.money, ship1: save.data.flags.played ? 1 : 0 });
   analytics.track('session_length', { bucket: sessionBucket(sec), sec, ship1: save.data.flags.played ? 1 : 0 });
+}
+
+/**
+ * The first two ships a player ever finishes each hand over a free crane upgrade, right away:
+ * something felt on the very next ship. An early ship that sailed short gets a kind word, not a scolding.
+ */
+const FREE_UPGRADES = { 1: { id: 'magnet', line: 'The spreader now pulls onto slots by itself' }, 2: { id: 'trolley', line: 'Faster trolley and gantry' } };
+function earlyReward(s, e) {
+  if (s.rushHour || !s.endless) return;
+  const d = save.data;
+  const n = d.stats.ships || 0;
+  const f = FREE_UPGRADES[n];
+  d.flags.freeUp = d.flags.freeUp || 0;
+  if (f && d.flags.freeUp < n) {
+    d.flags.freeUp = n;
+    const u = UPGRADES.find((x) => x.id === f.id);
+    const l = d.upgrades[f.id] || 0;
+    if (u && l < u.costs.length) {
+      d.upgrades[f.id] = l + 1;
+      save.checkpoint();
+      app.after(0.9, () => {
+        audio.play('sting_levelup', { vol: 0.85 });
+        app.juice.burst({ text: 'FREE UPGRADE', sub: u.name.toUpperCase(), kind: 'good', big: true });
+        app.juice.toast({ text: `${u.name}: ${f.line}`, kind: 'good', key: 'freeup' + n, dur: 4200 });
+        sdk.happytime();
+        app.upgradesChanged({ id: f.id, level: l + 1, cost: 0, free: 1 });
+      }, s);
+    } else save.checkpoint();
+  }
+  if (!e.complete && e.n <= 3) app.after(0.6, () => app.juice.toast({ text: `${e.placed} of ${e.quota} aboard. Nice try. The next ship gets a fresh clock.`, kind: 'good', key: 'earlyshort', dur: 3800 }), s);
 }
 
 /** Which lifetime ships get their own ship_N_complete event: every one of the first ten, then milestones. */
@@ -1724,6 +1773,7 @@ function bindSession(s) {
   });
   s.on('release', () => {
     if (app.coach) app.coach.onUse('drop', controlScheme());
+    hideFirstHint();
     buzz(10);
     punch(0.4);
   });
@@ -1763,6 +1813,11 @@ function bindSession(s) {
     if (s.guides) s.guides.alert = 3;
     buzz([40, 40, 40]);
   });
+  s.on('extraTime', (e) => {
+    if (e.ship === 1) j.banner('TAKE YOUR TIME', `+${e.sec} s · this ship waits for you`, 2200);
+    else j.banner('EXTRA TIME', `+${e.sec} s · you can finish her`, 2200);
+    analytics.track('extra_time', { ship: e.ship, sec: e.sec });
+  });
   s.on('shipDone', (e) => {
     document.body.classList.remove('stormship');
     if (e.storm) {
@@ -1792,6 +1847,7 @@ function bindSession(s) {
     save.data.stats.ships = (save.data.stats.ships || 0) + 1;
     save.checkpoint();
     trackShipDone(s, e);
+    earlyReward(s, e);
     if (s.rushHour) {
       if (e.complete) {
         j.toast({ text: `SHIP FULL · +${RUSH.bonus}s on the clock`, kind: 'good', key: 'rushship', dur: 2200 });
@@ -2310,8 +2366,8 @@ async function onFinish(s, res) {
     audio.play('horn_ship', { vol: 0.7 });
     audio.play(res.stars >= 3 ? 'sting_win3' : 'sting_win', { delay: 0.5 });
   } else {
-    app.juice.banner(endless ? 'OVERTIME OVER' : 'SHIFT FAILED', res.reason === 'strikes' ? 'Too many boxes lost' : 'Out of time', 2200);
-    audio.play('sting_fail', { delay: 0.2 });
+    app.juice.banner(endless ? 'OVERTIME OVER' : 'SO CLOSE', 'Your pay is kept · try again', 2200);
+    audio.play('horn_ship', { vol: 0.5 });
   }
   app.cams.setMode('menu', 2.6);
   await wait(res.success ? 2100 : 1900);

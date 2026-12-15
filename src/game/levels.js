@@ -271,7 +271,8 @@ export function endlessShip(n, seed) {
   const zones = [];
   for (let b = 0; b < bays; b++) zones.push(zonesAll[b % Math.min(zonesAll.length, 2 + Math.min(1, Math.floor(n / 2)))]);
   // a round is one ship: 4-6 boxes in 60-90 seconds
-  const count = n < 2 ? 4 : Math.min(6, 4 + Math.floor((n + rng.int(0, 2)) / 3));
+  // (ship 1 is three plain boxes; ships 2-3 four; the real night starts at ship 4)
+  const count = n === 0 ? 3 : n < 3 ? 4 : Math.min(6, 4 + Math.floor((n + rng.int(0, 2)) / 3));
   const pool = ['std', 'std', 'std'];
   if (n >= 1) pool.push('heavy');
   if (n >= 2) pool.push('fragile');
@@ -286,24 +287,34 @@ export function endlessShip(n, seed) {
     if (n >= 3 && bays >= 2 && type === 'std' && i < 4 && rng.chance(0.35)) {
       spec.type = 'long';
       spec.zone = 'ANY';
-    } else if (n >= 1 && type === 'std' && rng.chance(0.24)) {
+    } else if (n >= 3 && type === 'std' && rng.chance(0.24)) {
       spec.check = true;
       spec.contra = rng.chance(0.55);
     }
     manifest.push(spec);
   }
   // a new kind of decision on each of the first ships, guaranteed (not left to chance):
-  //  ship 2: a heavy box (deck only) and a spot check that fails the scale (ship it, or customs?)
-  //  ship 3: a fragile box, and an outbound box to take off first (unload order)
-  //  ship 4: a forty-footer (needs two level columns) among blocked slots
+  //  ship 1: plain boxes only
+  //  ship 2: a heavy box (deck only)
+  //  ship 3: a fragile box
+  //  ship 4: a forty-footer (needs two level columns) and a spot check that fails the scale
+  //  ship 5: an outbound box to take off first (unload order)
+  if (n === 0) for (const m of manifest) m.type = 'std';
   if (n === 1) {
+    for (const m of manifest) if (m.type !== 'heavy') m.type = 'std';
     if (!manifest.some((m) => m.type === 'heavy')) manifest[0].type = 'heavy';
-    const std = manifest.find((m) => m.type === 'std' && !m.check) || manifest[manifest.length - 1];
-    std.type = 'std';
-    std.check = true;
-    std.contra = true;
   }
-  if (n === 2 && !manifest.some((m) => m.type === 'fragile')) manifest[manifest.length - 1].type = 'fragile';
+  if (n === 2) {
+    for (const m of manifest) if (m.type !== 'heavy' && m.type !== 'fragile') m.type = 'std';
+    if (!manifest.some((m) => m.type === 'fragile')) manifest[manifest.length - 1].type = 'fragile';
+  }
+  if (n === 3) {
+    const std = manifest.find((m) => m.type === 'std' && !m.check && m.zone !== 'ANY') || manifest[manifest.length - 1];
+    if (std.type === 'std') {
+      std.check = true;
+      std.contra = true;
+    }
+  }
   if (n === 3 && bays >= 2 && !manifest.some((m) => m.type === 'long')) {
     const m = manifest.find((x) => x.type === 'std' && !x.check) || manifest[0];
     m.type = 'long';
@@ -312,7 +323,7 @@ export function endlessShip(n, seed) {
   }
   // preloads: distinct cells, so level pairs and deck space survive for what is coming
   const preload = [];
-  const pre = Math.min(4, Math.floor(n / 2) + (n > 0 ? 1 : 0));
+  const pre = n < 3 ? 0 : Math.min(4, Math.floor(n / 2) + 1);
   const taken = new Set();
   for (let i = 0; i < pre; i++) {
     const b = rng.int(0, bays - 1);
@@ -321,8 +332,8 @@ export function endlessShip(n, seed) {
     taken.add(r + ':' + b);
     preload.push({ r, b, n: 1, zone: zones[b] });
   }
-  // ship 3: something to take off before loading (it sits on a deck cell the new cargo wants)
-  if (n === 2) {
+  // ship 5: something to take off before loading (it sits on a deck cell the new cargo wants)
+  if (n === 4) {
     const b = 0;
     let r = 0;
     while (r < rows - 1 && taken.has(r + ':' + b)) r++;
@@ -371,21 +382,14 @@ export function endlessShip(n, seed) {
   }
   const rank = (m) => (m.type === 'heavy' ? 0 : m.type === 'long' ? 1 : 2);
   manifest.sort((a, b) => rank(a) - rank(b));
-  // the first ship's last box is a heavy one: the first new thing (and its reward) inside the first
-  // two minutes, with the snap assist still on (the deck is empty: there is room for it)
-  if (n === 0 && manifest.length > 2) {
-    const m = manifest[manifest.length - 1];
-    m.type = 'heavy';
-    m.check = false;
-    m.zone = zones[0];
-  }
   markHot(manifest, rng);
   if (n === 0 && manifest[manifest.length - 1].hot && manifest.length > 2) {
     manifest[manifest.length - 1].hot = false;
     manifest[manifest.length - 2].hot = true;
   }
   // weather turns slowly: a new stage every two ships, the storm not before the eleventh
-  const stage = Math.floor(n / 2);
+  // (calm water for the first three ships)
+  const stage = n < 3 ? 0 : Math.floor(n / 2);
   const w = ENDLESS_WEATHER[Math.min(ENDLESS_WEATHER.length - 1, stage)];
   const cycle = stage >= ENDLESS_WEATHER.length ? ENDLESS_WEATHER[2 + ((n * 3) % 4)] : w;
   const storm = isStormShip(n);
@@ -400,7 +404,8 @@ export function endlessShip(n, seed) {
     preload,
     time: 0,
     // (the first two ships give a newcomer room to learn; after that it is 60-90 seconds a ship)
-    roundTime: n < 2 ? 44 + count * 11 : 36 + count * 9,
+    // ship 1 cannot run out (see session: the clock waits), ships 2-3 have time to spare
+    roundTime: n === 0 ? 150 : n < 3 ? 50 + count * 15 : 36 + count * 9,
     bonusTime: 40 + count * 21,
     weather: storm ? ENDLESS_WEATHER[ENDLESS_WEATHER.length - 1] : stage >= ENDLESS_WEATHER.length ? cycle : w,
     strikes: 3,

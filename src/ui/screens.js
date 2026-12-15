@@ -931,9 +931,10 @@ export class Screens {
     const payV = h('span.v', '$0');
     rows.push(h('div.rrow.pay', h('span.k', 'Pay'), h('span.dots'), payV));
     const stars = [0, 1, 2].map(() => h('div.star', { html: `<svg viewBox="0 0 24 24"><path d="M12 1.8l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.6 5.700 21.200l1.500-7.100L1.800 9.200 9 8.400z"/></svg>` }));
-    const failText = { strikes: 'Too many boxes lost — the foreman pulled you off the crane.', time: endless ? 'The clock ran out.' : 'The ship sailed before the manifest was loaded.', complete: 'Not enough of the manifest made it on board.' };
-    const title = endless ? 'Overtime slip' : ok ? 'Shift report' : 'Incident report';
-    const mark = h(`div.stampmark${ok || endless || meta.practice ? '' : '.bad'}`, meta.practice ? 'PRACTICE' : endless ? (meta.newBest ? 'NEW RECORD' : 'PAID') : ok ? (res.stars >= 3 ? 'FLAWLESS' : 'APPROVED') : 'REJECTED');
+    // (a missed shift is a near miss, not a scolding: your pay is kept, Retry is one tap)
+    const failText = { strikes: 'A few boxes got away. Your pay is kept. One more go?', time: endless ? 'The clock ran out.' : 'So close: the ship had to sail. Your pay is kept. One more go?', complete: 'Almost there. Your pay is kept. One more go?' };
+    const title = endless ? 'Overtime slip' : ok ? 'Shift report' : 'Shift report';
+    const mark = h('div.stampmark', meta.practice ? 'PRACTICE' : endless ? (meta.newBest ? 'NEW RECORD' : 'PAID') : ok ? (res.stars >= 3 ? 'FLAWLESS' : 'APPROVED') : 'TRY AGAIN');
     const report = h(
       'div.report',
       h('h2', title),
