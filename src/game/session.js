@@ -111,6 +111,8 @@ export class Session extends Emitter {
     this.allow = { x: true, z: true, hoist: true, lock: true }; // tutorial gates
     this.usedContinue = false;
     this.shipIndex = 0;
+    // (tests of later systems switch the early-ship easing off: window.__nscNoRamp)
+    this.noRamp = typeof window !== 'undefined' && !!window.__nscNoRamp;
     this.shipBase = 0; // boxes delivered before the current ship (Overtime)
     this.seed = opts.seed || Math.floor(Math.random() * 1e9);
     this.loops = {};
@@ -944,7 +946,7 @@ export class Session extends Emitter {
    */
   /** The early-ship easing for the ship on the berth (null from ship 4, in Rush Hour and classic shifts). */
   early() {
-    if (!this.endless || this.rushHour || this.attract) return null;
+    if (!this.endless || this.rushHour || this.attract || this.noRamp) return null;
     return EARLY_CATCH[this.shipIndex] || null;
   }
 

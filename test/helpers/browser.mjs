@@ -68,7 +68,9 @@ export async function startGame() {
      * @param until   'play' (default) or 'frame' (just the first frame: e.g. the control picker is up)
      */
     /** @param sdk  optional source of a stand-in CrazyGames SDK script (otherwise the SDK is blocked) */
-    async open({ width = 800, height = 450, mobile = false, device = null, viewport = null, init, until = 'play', sdk = null } = {}) {
+    /** @param ramp  keep the early-ship easing (the first three ships of a night); off by default so tests of
+     *               later systems can run a ship's clock out */
+    async open({ width = 800, height = 450, mobile = false, device = null, viewport = null, init, until = 'play', sdk = null, ramp = false } = {}) {
       const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
       const opts =
         device === 'ipad'
@@ -89,6 +91,7 @@ export async function startGame() {
       });
       await page.route('**/build/game.js', (r) => r.continue({ url: base + 'build/game.dev.js' }));
       await page.route('**/sdk.crazygames.com/**', (r) => (sdk ? r.fulfill({ contentType: 'text/javascript', body: sdk }) : r.abort()));
+      if (!ramp) await page.addInitScript(() => (window.__nscNoRamp = true));
       if (device === 'ipad') await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 }));
       // init: a function, or [function, argument] (closures do not reach the page)
       if (init) await (Array.isArray(init) ? page.addInitScript(init[0], init[1]) : page.addInitScript(init));

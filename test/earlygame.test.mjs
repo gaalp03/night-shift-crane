@@ -35,7 +35,7 @@ test('the ramp: ship 1 is three plain boxes, ships 2-3 four with time to spare, 
 });
 
 test('ship 1 cannot run out: the clock waits; ship 2 gets extra time once, then sails', { skip, timeout: 300000 }, async () => {
-  const page = await game.open({ width: 1280, height: 720 });
+  const page = await game.open({ width: 1280, height: 720, ramp: true });
   try {
     const r = await page.evaluate(() => {
       const N = window.__nsc;
@@ -73,7 +73,7 @@ test('ship 1 cannot run out: the clock waits; ship 2 gets extra time once, then 
 });
 
 test('a new player: one line for the first action; the first two ships each give a free upgrade', { skip, timeout: 300000 }, async () => {
-  const page = await game.open({ width: 1280, height: 720 });
+  const page = await game.open({ width: 1280, height: 720, ramp: true });
   try {
     await injectDriver(page);
     const r = await page.evaluate(() => {
@@ -111,7 +111,7 @@ test('a new player: one line for the first action; the first two ships each give
 });
 
 test('an early ship forgives: a box let go ~1.8 m off its marked slot (and 2 m up) lands in it, even with the snap assist off', { skip, timeout: 300000 }, async () => {
-  const page = await game.open({ width: 1280, height: 720 });
+  const page = await game.open({ width: 1280, height: 720, ramp: true });
   try {
     await injectDriver(page);
     const r = await page.evaluate(() => {
