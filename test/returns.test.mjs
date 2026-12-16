@@ -113,7 +113,7 @@ test('coming back the next day: the streak reward and the away earnings on one n
     await page.waitForTimeout(600);
     const after = await page.evaluate(() => {
       const N = window.__nsc;
-      return { money: N.save.data.money, pend: N.save.data.login.pend, streak: N.save.data.login.streak, ev: N.app.analytics.log.filter((e) => /daily_reward_claim|offline_earnings_claim/.test(e.name)).map((e) => [e.name, e.p.streak_day || e.p.amount]), chip: (document.querySelector('.dailychip') || {}).textContent || '', stored: JSON.parse(localStorage.getItem('night-shift-crane.save.v1')).login };
+      return { money: N.save.data.money, pend: N.save.data.login.pend, streak: N.save.data.login.streak, ev: N.app.analytics.log.filter((e) => /daily_reward_claim|offline_earnings_claim/.test(e.name)).map((e) => [e.name, e.p.streak_day || e.p.amount]), stored: JSON.parse(localStorage.getItem('night-shift-crane.save.v1')).login };
     });
     assert.equal(after.pend, null);
     assert.equal(after.stored.pend, null, 'saved claimed');
@@ -122,8 +122,9 @@ test('coming back the next day: the streak reward and the away earnings on one n
     assert.deepEqual(after.ev.map((e) => e[0]).sort(), ['daily_reward_claim', 'offline_earnings_claim']);
     assert.equal(after.ev.find((e) => e[0] === 'daily_reward_claim')[1], 3);
     await page.waitForTimeout(800);
-    const chip = await page.evaluate(() => (document.querySelector('.dailychip') || {}).textContent || '');
-    assert.match(chip, /3.*\d+\/\d+|DONE/, 'the streak and today\'s goal in the HUD: ' + chip);
+    const chip = await page.evaluate(() => ({ goal: (document.querySelector('.dailychip') || {}).textContent || '', streak: (document.querySelector('.wallet .wstreak') || {}).textContent || '' }));
+    assert.match(chip.goal, /\d+\/\d+|DONE/, 'today\'s goal in the HUD: ' + chip.goal);
+    assert.equal(chip.streak, '3', 'the streak on the wallet');
     assert.deepEqual(page.errors, []);
   } finally {
     await page.context().close().catch(() => {});

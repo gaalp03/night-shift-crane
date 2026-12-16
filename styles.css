@@ -6047,7 +6047,7 @@ body.hurry .dropbtn {
   justify-content: center;
   gap: 0.45em;
   margin-top: 0.5em;
-  font-size: max(0.84em, 11.5px);
+  font-size: max(0.84em, 12px);
   font-weight: 700;
   letter-spacing: 0.06em;
   color: #ffd070;
@@ -6066,7 +6066,7 @@ body.hurry .dropbtn {
   align-items: center;
   gap: 0.5em;
   padding: 0.25em 0.6em;
-  font-size: max(0.74em, 11px);
+  font-size: max(0.74em, 12px);
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--dim);
@@ -6135,4 +6135,47 @@ body.hud0 .dailychip {
 .strip .dgoalrow .gt {
   flex: 1;
   font-weight: 700;
+}
+
+/* phones: the goal waits for the ship card and the welcome card; the streak rides on the wallet */
+body.touch .dailychip {
+  display: none !important;
+}
+.wallet .wstreak {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1em;
+  margin-left: 0.45em;
+  font-size: max(0.55em, 12px);
+  font-weight: 800;
+  color: #ffb347;
+}
+.wallet .wstreak.hidden {
+  display: none;
+}
+.wallet .wstreak svg.ico {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+.shipcard .dgoalline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  margin-top: 0.4em;
+  font-size: max(0.84em, 12px);
+  font-weight: 700;
+  color: var(--dim);
+}
+.shipcard .dgoalline b {
+  color: #fff;
+}
+.shipcard .dgoalline.ok b {
+  color: #8ff0a0;
+}
+.shipcard .dgoalline svg.ico {
+  width: 1.05em;
+  height: 1.05em;
+  fill: #ffd070;
 }

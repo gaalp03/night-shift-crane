@@ -79,7 +79,8 @@ export class Hud {
     e.combo = h('div.combo', 'COMBO');
     // wallet: coins from every box fly in here; the upgrade chip lights up when something is affordable
     e.walletVal = h('span', '0');
-    e.wallet = h('div.wallet.plate', { html: icon('coin') }, e.walletVal);
+    e.streak = h('span.wstreak.hidden');
+    e.wallet = h('div.wallet.plate', { html: icon('coin') }, e.walletVal, e.streak);
     e.upgrade = h('button.btn.small.upgrade.hidden', { onclick: () => this.onUpgrade && this.onUpgrade(), html: icon('wrench') + 'Upgrade' });
     e.muteBtn = h('button.btn.icon.ghost.mutebtn', { title: 'Sound (M)', html: icon(this.isMuted() ? 'mute' : 'speaker'), onclick: () => this.onMute && this.onMute() });
     // the login streak and today's goal: one small chip under the wallet
@@ -321,8 +322,13 @@ export class Hud {
     const e = this.el;
     if (!e.daily) return;
     e.daily.classList.toggle('hidden', !d);
+    if (e.streak) {
+      e.streak.classList.toggle('hidden', !d);
+      const sh = d ? icon('flame') + d.streak : '';
+      if (e.streak._h !== sh) e.streak.innerHTML = e.streak._h = sh;
+    }
     if (!d) return;
-    const html = `<span class="st">${icon('flame')}${d.streak}</span><span class="dg${d.done ? ' ok' : ''}">${d.done ? icon('check') : ''}${d.text} <b>${d.done ? 'DONE' : d.v + '/' + d.n}</b></span>`;
+    const html = `<span class="dg${d.done ? ' ok' : ''}">${d.done ? icon('check') : ''}${d.text} <b>${d.done ? 'DONE' : d.v + '/' + d.n}</b></span>`;
     if (e.daily._h !== html) {
       e.daily._h = html;
       e.daily.innerHTML = html;

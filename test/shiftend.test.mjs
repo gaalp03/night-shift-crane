@@ -59,7 +59,7 @@ test('06:00: tomorrow’s reward and the next night’s new wrinkles on the repo
     out.left = N.save.data.promise.ids.slice();
     return out;
   }, toDawn.toString());
-  assert.match(r.text, /TOMORROW · (Weekly day \d: [A-Z]|A new daily challenge)/, 'tomorrow, concretely: ' + r.text);
+  assert.match(r.text, /TOMORROW · Day \d reward [^·]+ · (Weekly day \d: [A-Z]|A new daily challenge)/, 'tomorrow, concretely: ' + r.text);
   // (the night itself introduced some wrinkles: the headline names the first ones still not met)
   assert.equal(r.promise.length, 2);
   assert.ok(r.promise.every((p) => !r.seenAtEnd[p]), 'not met yet: ' + r.promise);

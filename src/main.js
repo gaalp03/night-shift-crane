@@ -859,6 +859,8 @@ function showShipCard(s, e, cash) {
   const head = h('div.t1', { html: icon(e.complete ? 'check' : 'box') + (om ? `<span>ONE MORE · ${e.placed}/${e.quota}</span>` : `<span>NIGHT ${night} · ${e.placed}/${e.quota}<em> · Pier Seven</em></span>`) });
   const hour = h('div.hour', om ? `07:00 · overtime pay ${e.complete ? '+$' + fmtNum(om.cash) : 'missed'} · night ${night} next` : `${String((22 + k) % 24).padStart(2, '0')}:00 · ${SHIFT_SHIPS - k} ship${SHIFT_SHIPS - k === 1 ? '' : 's'} to 06:00`);
   const teaser = night === 1 && k === 1 ? h('div.teaser', 'Tomorrow’s box has a name on it.') : null;
+  const dg = s.endless ? dailyGoal(save.data, todayKey()) : null;
+  const dgoal = dg ? h('div.dgoalline' + (dg.done ? '.ok' : ''), { html: `${icon('trophy')}<span>TODAY: ${dg.goal.text} <b>${dg.done ? 'DONE' : dg.v + '/' + dg.goal.n}</b></span>` }) : null;
   const tomorrow = s.endless ? h('div.tomorrowline', { html: `${icon('gift')}<span>COME BACK TOMORROW · ${tomorrowText()}</span>` }) : null;
   // the card always ends on one named next goal, and this week's record
   const goal = cardGoal(s, e, cash);
@@ -935,7 +937,7 @@ function showShipCard(s, e, cash) {
   // this ship's own goal: met (and paid) or missed
   const sg = e.goal && e.goal.kind !== 'load' ? h('div.shipgoal' + (e.goal.done ? '.ok' : ''), { html: icon(e.goal.done ? 'check' : 'x') + `<span>${e.goal.text}</span><b>${e.goal.done ? '+$' + fmtNum(e.goal.reward) : 'missed'}</b>` }) : null;
   const vipRow = e.vip ? h('div.stormnext.vip', { html: icon('star') + `<span>${e.vip.won ? 'VIP ship full · triple bonus' : 'VIP ship not full · no VIP bonus'}</span>` }) : null;
-  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, tomorrow, paceRow || weekRow, acts);
+  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, dgoal, tomorrow, paceRow || weekRow, acts);
   root.appendChild(card);
   // it never blocks: the card goes by itself when the next ship is alongside
   const watch = setInterval(() => {
