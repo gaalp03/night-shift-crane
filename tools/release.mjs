@@ -1,8 +1,8 @@
-// CrazyGames upload package:  node tools/release.mjs
+// CrazyGames upload package:  node tools/release.mjs [--unzipped release/unzipped-NNN]
 // Production build, then release/night-shift-crane-crazygames.zip with index.html at the zip root,
 // relative paths only, and nothing the game does not load (no sources, docs or dev bundle).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync, copyFileSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync, crc32 } from 'node:zlib';
@@ -86,4 +86,18 @@ console.log(`${relative(root, out)}: ${files.length} files · ${mb(zip.length)} 
 if (zip.length > LIMIT || raw > LIMIT) {
   console.error('over the 20 MB CrazyGames limit');
   process.exit(1);
+}
+
+// the same files unzipped, for portals that take a folder (index.html at its root):
+//   node tools/release.mjs --unzipped release/unzipped-224
+const ui = process.argv.indexOf('--unzipped');
+if (ui > 0 && process.argv[ui + 1]) {
+  const dir = resolve(root, process.argv[ui + 1]);
+  if (!dir.startsWith(join(root, 'release') + sep)) throw new Error('--unzipped must be inside release/');
+  rmSync(dir, { recursive: true, force: true });
+  for (const f of files) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    copyFileSync(join(root, f), join(dir, f));
+  }
+  console.log(`${relative(root, dir)}/: ${files.length} files · ${mb(raw)}`);
 }

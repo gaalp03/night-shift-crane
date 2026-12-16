@@ -10,7 +10,8 @@
 import { createRequire } from 'node:module';
 import { writeFileSync, mkdirSync } from 'node:fs';
 const BASE = process.env.BASE || 'http://localhost:8123/';
-mkdirSync('playtest-out', { recursive: true });
+const OUT = process.env.OUT || 'playtest-out';
+mkdirSync(OUT, { recursive: true });
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const P = Number(process.argv[2] || 1);
@@ -24,6 +25,8 @@ const PERSONAS = {
   5: { name: 'Desktop · WASD · experienced, 3+ ships, upgrades', ctx: { viewport: { width: 1366, height: 768 } }, scheme: 'keys', keys: 'wasd', patience: 90, ships: 3, buys: true },
 };
 const per = PERSONAS[P];
+// FAILQUIT=n (default 2): the bot gives up after n failed ships, as a frustrated player would (0: never)
+const FAILQUIT = process.env.FAILQUIT == null ? 2 : Number(process.env.FAILQUIT);
 if (process.env.SHIPS) per.ships = Number(process.env.SHIPS); // (e.g. SHIPS=6: play on through the storm ship)
 const log = [];
 const note = (t, m) => log.push(`${(t / 1000).toFixed(1)}s ${m}`);
@@ -51,6 +54,17 @@ const now = () => Date.now() - t0;
 await page.goto(BASE + 'index.html');
 await page.waitForFunction(() => window.__nscFirstFrame, null, { timeout: 120000 });
 const tFirstFrame = now();
+// count every event (the analytics ring buffer only keeps the last 200)
+await page.evaluate(() => {
+  const a = window.__nsc.app.analytics;
+  const o = a.track.bind(a);
+  window.__ev = {};
+  a.track = (n, p = {}) => {
+    window.__ev[n] = (window.__ev[n] || 0) + 1;
+    if (n === 'round_complete' && !p.complete) window.__ev._short = (window.__ev._short || 0) + 1;
+    return o(n, p);
+  };
+});
 note(tFirstFrame, 'first frame');
 const W = per.ctx.viewport ? per.ctx.viewport.width : per.ctx.viewport;
 const ev = (fn, a) => page.evaluate(fn, a);
@@ -117,9 +131,9 @@ const look = () =>
       for (let rr = 0; rr < sh.rows; rr++) for (let b = 0; b < sh.bays; b++) cells.push(`${rr},${b}:h${sh.height(rr, b)}:${sh.zoneOf(rr, b)}:${s._zoneOk(c, rr, b) ? 'zone' : '-'}:${s._ruleProblem(c, rr, b) || 'ok'}`);
       out.nowhere = `box ${c.type}/${c.zone}${c.check ? ' check:' + c.weighed : ''}${c.discharge ? ' OUT' : ''}${c.misplaced ? ' MIS' : ''} preload=${!!c.preload} ship#${s.shipIndex + 1} zones=${JSON.stringify(sh.def ? sh.def.zones : s.level.ship.zones)} cells ${cells.join(' ')}`;
     }
-    if (out.tgt) { const v = new N.THREE.Vector3(out.tgt.x, 5, out.tgt.z); const q = a.juice.project(v); out.tgtScreen = { x: q.x, y: q.y, behind: q.behind }; }
+    if (out.tgt) { const v = new N.THREE.Vector3(out.tgt.x, 5, out.tgt.z); const q = a.juice.project(v); out.tgtScreen = { x: q.x, y: q.y, behind: q.behind }; const el = document.elementFromPoint(q.x, q.y); out.hit = el ? (el.id || el.className || el.tagName) + '' : 'none'; }
     const sp = a.juice.project(new N.THREE.Vector3(r.x, 5, r.z));
-    out.rigScreen = { x: sp.x, y: sp.y };
+    out.rigScreen = { x: sp.x, y: sp.y }; { const el = document.elementFromPoint(sp.x, sp.y + 30); out.rigHit = el ? (el.id || el.className || el.tagName) + '' : 'none'; }
     return out;
   });
 
@@ -275,8 +289,15 @@ while (simNow() < MAX) {
       else if (st.btn.next) await page.mouse.click(st.btn.next.x, st.btn.next.y);
     }
   }
+  // a card under the finger: lift it, as a person would (a touch that starts on a card never reaches the game)
+  if (st.card && !lastShipCard) for (const k of [...touches.keys()]) await touchUp(k);
   lastShipCard = st.card;
   if (per.ships && st.ships >= per.ships && st.phase === 'play' && simNow() - lastProgress > 3000) { M.quit = `played ${st.ships} ships (goal reached)`; break; }
+  // a player who keeps failing quits: FAILQUIT failed ships (shift_fail) and the session ends
+  if (FAILQUIT) {
+    const fails = await ev(() => window.__ev.shift_fail || 0);
+    if (fails >= FAILQUIT) { M.quit = `quit after ${fails} failed ships`; break; }
+  }
   // confusion: no progress for a while
   if (simNow() - lastProgress > per.patience * 1000 && st.phase === 'play') {
     M.confused.push(`no progress for ${per.patience}s (coach: "${st.coach}", carry=${st.carry}, target=${st.tgt ? st.tgt.kind : 'none'})`);
@@ -285,7 +306,7 @@ while (simNow() < MAX) {
   }
   if (st.phase !== 'play' && st.phase !== 'swap') { await ev(() => window.__nsc.sim(0.1)); sim += 0.1; continue; }
   const tgt = st.tgt;
-  if (process.env.TRACE && Math.round(sim * 10) % 20 === 0) note(now(), `sim ${sim.toFixed(1)} x=${st.x.toFixed(2)} z=${st.z.toFixed(2)} rope=${st.rope.toFixed(1)} alt=${st.alt.toFixed(1)} carry=${st.carry} grab=${st.grabReady}/${st.grabOff && st.grabOff.toFixed(2)} tgt=${tgt ? tgt.kind + '@' + tgt.x.toFixed(1) + ',' + tgt.z.toFixed(1) : '-'} touches=${[...touches.keys()].join('+')} coach="${st.coach}" phase=${st.phase} check=${st.check} mm=${st.mismatch} seat=${st.seated}/${st.seatValid}/${st.seatErr && st.seatErr.toFixed(2)} swing=${st.swing.toFixed(2)} spr=${st.spr.x.toFixed(2)},${st.spr.z.toFixed(2)} mxz=${tgt ? (tgt.x - (st.swing < 0.6 ? st.spr.x : st.x)).toFixed(2) + "/" + (tgt.z - (st.swing < 0.6 ? st.spr.z : st.z)).toFixed(2) : "-"} ${st.dbg3} ${st.dbg || ''}`);
+  if (process.env.TRACE && Math.round(sim * 10) % 20 === 0) note(now(), `sim ${sim.toFixed(1)} x=${st.x.toFixed(2)} z=${st.z.toFixed(2)} rope=${st.rope.toFixed(1)} alt=${st.alt.toFixed(1)} carry=${st.carry} grab=${st.grabReady}/${st.grabOff && st.grabOff.toFixed(2)} tgt=${tgt ? tgt.kind + '@' + tgt.x.toFixed(1) + ',' + tgt.z.toFixed(1) : '-'} touches=${[...touches.keys()].join('+')} coach="${st.coach}" hit=${st.hit} rigHit=${st.rigHit} mode=${st.mode} scr=${st.tgtScreen ? Math.round(st.tgtScreen.x) + ',' + Math.round(st.tgtScreen.y) : '-'} phase=${st.phase} check=${st.check} mm=${st.mismatch} seat=${st.seated}/${st.seatValid}/${st.seatErr && st.seatErr.toFixed(2)} swing=${st.swing.toFixed(2)} spr=${st.spr.x.toFixed(2)},${st.spr.z.toFixed(2)} mxz=${tgt ? (tgt.x - (st.swing < 0.6 ? st.spr.x : st.x)).toFixed(2) + "/" + (tgt.z - (st.swing < 0.6 ? st.spr.z : st.z)).toFixed(2) : "-"} ${st.dbg3} ${st.dbg || ''}`);
   // ---------------- decide
   let mx = 0, mz = 0, hoist = 0, act = false, nearTgt = false;
   if (tgt) {
@@ -336,6 +357,8 @@ while (simNow() < MAX) {
     if (st.carry && st.seated && st.seatValid && st.btn.drop) { await touchUp('finger'); await tap(st.btn.drop); firstInput('DROP'); await page.waitForTimeout(300); }
     // (close enough: hands off, the automation sets it down — a person does not keep re-touching)
     else if (tgt && st.tgtScreen && !st.tgtScreen.behind && (mx || mz) && !(nearTgt && !touches.has('finger'))) {
+      // (a person puts a finger down on the game, not on a card that is still on screen)
+      if (!touches.has('finger') && st.card) { await ev(() => window.__nsc.sim(0.1)); sim += 0.1; continue; }
       if (!touches.has('finger')) { await touchDown('finger', st.rigScreen.x, st.rigScreen.y + 30); await page.waitForTimeout(40); }
       await touchMove('finger', st.tgtScreen.x, st.tgtScreen.y);
       firstInput('drag');
@@ -359,6 +382,9 @@ const out = {
   persona: P,
   name: per.name,
   simulatedPlaytime_s: +sim.toFixed(0),
+  fails: await ev(() => window.__ev.shift_fail || 0),
+  shipsSailedShort: await ev(() => window.__ev._short || 0),
+  events: await ev(() => window.__ev),
   loadToFirstFrame_s: +(tFirstFrame / 1000).toFixed(1),
   loadToFirstInput_s: M.firstInput == null ? null : +(M.firstInput / 1000).toFixed(1),
   understoodWithoutHelp: M.confused.length === 0,
@@ -389,7 +415,7 @@ const out = {
 };
 console.log(JSON.stringify(out, null, 1));
 console.log(log.join('\n'));
-writeFileSync(`playtest-out/playtest_p${P}.json`, JSON.stringify(out, null, 1));
-await page.screenshot({ path: `playtest-out/p${P}_end.png` });
+writeFileSync(`${OUT}/playtest_p${P}.json`, JSON.stringify(out, null, 1));
+await page.screenshot({ path: `${OUT}/p${P}_end.png` });
 console.log('notes:', [...M.visual].length, 'visual,', M.confused.length, 'confusion');
 await browser.close();

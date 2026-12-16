@@ -932,7 +932,7 @@ export class Screens {
     rows.push(h('div.rrow.pay', h('span.k', 'Pay'), h('span.dots'), payV));
     const stars = [0, 1, 2].map(() => h('div.star', { html: `<svg viewBox="0 0 24 24"><path d="M12 1.8l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.6 5.700 21.200l1.500-7.100L1.800 9.200 9 8.400z"/></svg>` }));
     // (a missed shift is a near miss, not a scolding: your pay is kept, Retry is one tap)
-    const failText = { strikes: 'A few boxes got away. Your pay is kept. One more go?', time: endless ? 'The clock ran out.' : 'So close: the ship had to sail. Your pay is kept. One more go?', complete: 'Almost there. Your pay is kept. One more go?' };
+    const failText = { strikes: 'A few boxes got away. Your pay is kept. One more go?', time: endless ? 'The clock ran out.' : 'So close: the ship had to sail. Your pay is kept, and the retry starts with 20 extra seconds.', complete: 'Almost there. Your pay is kept. One more go?' };
     const title = endless ? 'Overtime slip' : ok ? 'Shift report' : 'Shift report';
     const mark = h('div.stampmark', meta.practice ? 'PRACTICE' : endless ? (meta.newBest ? 'NEW RECORD' : 'PAID') : ok ? (res.stars >= 3 ? 'FLAWLESS' : 'APPROVED') : 'TRY AGAIN');
     const report = h(
@@ -989,7 +989,7 @@ export class Screens {
         const lbl = (res.reason === 'time' ? 'Second chance +50s' : 'Second chance') + (ads ? '' : ' · free');
         actions.appendChild(h('button.btn.teal', { onclick: () => app.rewardedContinue(), 'data-sound': 'ui_confirm', html: icon(ads ? 'ad' : 'play') + lbl }));
       }
-      add('.primary', 'Retry', 'retry', () => app.retry(), 'ui_confirm');
+      add('.primary', endless ? 'Retry' : 'Retry · +20 s head start', 'retry', () => app.retry(), 'ui_confirm');
       add('', 'Workshop', 'wrench', () => app.openWorkshop('results'));
       add('.ghost.icon', '', 'home', () => app.quitToBoard(), 'ui_back');
     }

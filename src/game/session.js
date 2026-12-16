@@ -55,6 +55,18 @@ const EARLY_EXTRA = [30, 40, 40];
 /** Ship 1's clock: short enough to feel the hurry, and it never fails (extensions, then she sails anyway). */
 const SHIP1_TIME = 75;
 const SHIP1_EXTENSIONS = 3;
+/**
+ * 2.24: past the on-ramp a ship still gets one grace extension while a career is young (it is the
+ * minutes 3-10 where players quit), a ship that sails short still pays for what is aboard and gives
+ * the next ship a head start, and the first story shifts give one extension instead of failing.
+ */
+const GRACE = [
+  { ships: 16, sec: 25 },
+  { ships: 40, sec: 15 },
+];
+const HEAD_START = 12;
+const SOFT_SHIFTS = 3;
+const SOFT_EXTRA = 30;
 const _vs = new THREE.Vector3();
 // keyboard (digital) steering: trolley / gantry acceleration and braking x this — a tap moves the crane
 // a useful step and it stops where the key is let go
@@ -82,6 +94,8 @@ export class Session extends Emitter {
     this.acc = 0;
     this.elapsed = 0;
     this.time = (level.time || 0) * this.mods.timeMul;
+    // a retry after a failed shift starts with a head start (2.24)
+    if (opts.headStart > 0 && !level.endless) this.time += opts.headStart;
     this.timeTotal = this.time;
     this.score = 0;
     this.combo = 0;
@@ -949,6 +963,15 @@ export class Session extends Emitter {
    * above it), it is set down in that slot — the first thing a new operator does always lands.
    */
   /** The early-ship easing for the ship on the berth (null from ship 4, in Rush Hour and classic shifts). */
+  /** The grace extension for a ship past the on-ramp (0: none). */
+  _graceSec() {
+    if (!this.endless || this.rushHour || this.attract || this.noRamp || this.early() || this.level.storm) return 0;
+    const sv = this.ctx && this.ctx.save;
+    const ships = (sv && sv.data && sv.data.stats && sv.data.stats.ships) || 0;
+    const g = GRACE.find((x) => ships < x.ships);
+    return g ? g.sec : 0;
+  }
+
   early() {
     if (!this.endless || this.rushHour || this.attract || this.noRamp) return null;
     return EARLY_CATCH[this.shipIndex] || null;
@@ -2220,6 +2243,25 @@ export class Session extends Emitter {
         this.emit('extraTime', { sec: e, ship: this.shipIndex + 1 });
         return;
       }
+      const g = this._graceSec();
+      if (g && !this._graceUsed) {
+        this._graceUsed = true;
+        this.time = g;
+        this.timeTotal = Math.max(this.timeTotal, g);
+        audio.play('ui_confirm');
+        this.emit('extraTime', { sec: g, ship: this.shipIndex + 1, grace: true });
+        return;
+      }
+      // the first story shifts: one extension before the ship has to sail
+      const soft = !this.endless && !this.rushHour && !this.level.daily && !this.attract && !this.noRamp && (this.level.n || 99) <= SOFT_SHIFTS && !this._softUsed && this.delivered < this.quota;
+      if (soft) {
+        this._softUsed = true;
+        this.time = SOFT_EXTRA;
+        this.timeTotal = Math.max(this.timeTotal, SOFT_EXTRA);
+        audio.play('ui_confirm');
+        this.emit('extraTime', { sec: SOFT_EXTRA, ship: 0, soft: true, shift: this.level.n });
+        return;
+      }
       if (this.rushHour) this._finish(true, 'rush');
       else if (this.endless) this._beginSwap({ timeout: true });
       else this._finish(this.delivered >= Math.ceil(this.quota * 0.6), 'time');
@@ -2252,7 +2294,8 @@ export class Session extends Emitter {
     this.phase = 'swap';
     this.swapT = 0;
     this.swapClock = 0;
-    this.swapRate = 1;
+    // one more ship: the next one comes in quickly (ship 1's departure keeps its moment)
+    this.swapRate = this.endless && !this.rushHour && !this.noRamp && !(this.shipIndex === 0 && this.early()) ? 1.4 : 1;
     this.swapStage = 0;
     this.stats.ships++;
     const quota = this.manifest.filter((m) => !m.black && !m.returned && !m.lost).length;
@@ -2266,6 +2309,10 @@ export class Session extends Emitter {
     const streakMul = 1 + 0.25 * Math.min(4, Math.max(0, this.fullStreak - 1));
     // a full ship pays a bonus, more the sooner it is done; a ship that sails short just sails
     let bonus = complete ? Math.round((150 + this.shipIndex * 25 + (this.rushHour ? 0 : Math.max(0, this.time) * 3)) * this.multFor(this.combo) * streakMul) : 0;
+    // short: what is aboard still earns a share of the ship bonus, and the next ship starts with a head start
+    let partial = 0;
+    if (!complete && !this.rushHour && !this.noRamp && !this.level.storm && quota > 0 && placed > 0) partial = bonus = Math.round((150 + this.shipIndex * 25) * 0.6 * (placed / quota));
+    this._headStart = !complete && !this.rushHour && !this.attract && !this.noRamp ? HEAD_START : 0;
     // Rush Hour: a full ship buys time, and the next one comes in at once
     if (this.rushHour) {
       this.swapRate = 3.2;
@@ -2314,7 +2361,7 @@ export class Session extends Emitter {
     if (o.timeout && !complete) this.combo = 0;
     audio.play('horn_ship', { pos: this.ship.group.position });
     audio.play(complete ? 'sting_win' : 'ui_warn', { delay: 0.3 });
-    this.emit('shipDone', { n: this.shipIndex + 1, bonus, complete, placed, quota, timeLeft: Math.max(0, this.time), streak: this.fullStreak, streakMul, speed, early: !!this.early(), storm, vip, goal, nextStorm: !!(this._nextShip && this._nextShip.def.storm) });
+    this.emit('shipDone', { n: this.shipIndex + 1, bonus, complete, placed, quota, timeLeft: Math.max(0, this.time), streak: this.fullStreak, streakMul, speed, partial, headStart: this._headStart, early: !!this.early(), storm, vip, goal, nextStorm: !!(this._nextShip && this._nextShip.def.storm) });
     const smug = this._sweep();
     if (smug) this.emit('smuggled', { n: smug });
     // anything loose rides away lashed down
@@ -2366,6 +2413,7 @@ export class Session extends Emitter {
         this.shipIndex++;
         this._extraN = 0;
         this._extraUsed = false;
+        this._graceUsed = false;
         this.shipBase = this.delivered;
         const pre = this._nextShip;
         this._nextShip = null;
@@ -2405,6 +2453,12 @@ export class Session extends Emitter {
         this.ship.offsetZ = 0;
         this.ship.offsetX = 0;
         if (!this.rushHour) this.time = this.timeTotal = this.level.roundTime * this.mods.timeMul;
+        if (this._headStart > 0 && !this.rushHour) {
+          this.time += this._headStart;
+          this.timeTotal = this.time;
+          this.emit('headStart', { sec: this._headStart, ship: this.shipIndex + 1 });
+        }
+        this._headStart = 0;
         this.phase = 'play';
         this._dockedAt = this.elapsed;
         this._newTally();
