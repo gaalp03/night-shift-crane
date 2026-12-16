@@ -187,7 +187,7 @@ test('the best night: tonight’s takings race it on the plate, a banner when it
     d.contract = null; // (nor a night contract, which would come first)
     if (!N.app.nightStart || N.app.nightStart.s !== s) N.app.nightStart = { s, ships: 0, placed: 0, perfect: 0, earned: d.stats.earned || 0 };
     N.app.nightStart.earned = d.stats.earned || 0;
-    N.sim(0.2);
+    N.sim(0.3); // (the plate refreshes every 0.2 s)
     const plate = (document.querySelector('.hud-tl .goals') || {}).textContent || '';
     d.stats.earned = (d.stats.earned || 0) + 600;
     N.sim(0.2);

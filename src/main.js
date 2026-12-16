@@ -1863,11 +1863,7 @@ function nextGoal(s) {
   const ships = s.stats.ships || 0;
   const m = (Math.floor(ships / 5) + 1) * 5;
   cands.push({ lbl: 'Ship', text: `Milestone: ship ${m} (${ships}/${m})`, k: (ships % 5) / 5, prio: -0.02 });
-  // the next ship class: the career's long goal
-  if (s.endless && !s.rushHour) {
-    const c = career(d);
-    if (c.next) cands.push({ lbl: 'Class', text: `${c.next.name} ${c.n}/${c.next.at} full ships`, k: c.k, prio: 0.1 });
-  }
+  // (the next ship class has its own row on the ship card)
   // tonight's takings against the best night so far (the record to beat)
   const best = d.stats.bestNight || 0;
   if (best > 0 && app.nightStart && app.nightStart.s === s) {

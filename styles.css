@@ -6213,6 +6213,16 @@ body.touch .dailychip {
   font-weight: 700;
   color: var(--dim);
 }
+@media (max-height: 460px) {
+  .shipcard .careerrow {
+    margin-top: 0.3em;
+    padding: 0.2em 0.55em;
+  }
+  .shipcard .careerrow small,
+  .shipcard .careerrow svg.ico {
+    display: none;
+  }
+}
 .btn .cd {
   font-style: normal;
   opacity: 0.75;
