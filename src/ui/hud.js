@@ -82,7 +82,9 @@ export class Hud {
     e.wallet = h('div.wallet.plate', { html: icon('coin') }, e.walletVal);
     e.upgrade = h('button.btn.small.upgrade.hidden', { onclick: () => this.onUpgrade && this.onUpgrade(), html: icon('wrench') + 'Upgrade' });
     e.muteBtn = h('button.btn.icon.ghost.mutebtn', { title: 'Sound (M)', html: icon(this.isMuted() ? 'mute' : 'speaker'), onclick: () => this.onMute && this.onMute() });
-    r.appendChild(h('div.hud-tr', h('div.hud-btns', e.camBtn, e.muteBtn, e.pauseBtn), scoreplate, e.wallet, e.upgrade, e.combo));
+    // the login streak and today's goal: one small chip under the wallet
+    e.daily = h('div.dailychip.plate.hidden');
+    r.appendChild(h('div.hud-tr', h('div.hud-btns', e.camBtn, e.muteBtn, e.pauseBtn), scoreplate, e.wallet, e.daily, e.upgrade, e.combo));
 
     // --- bottom left: wind, reefers
     e.windNeedle = h('i');
@@ -314,6 +316,19 @@ export class Hud {
   }
 
   /** Wallet readout; `canBuy` lights the upgrade chip. */
+  /** The streak + daily goal chip: { streak, text, v, n, done } or null to hide it. */
+  setDaily(d) {
+    const e = this.el;
+    if (!e.daily) return;
+    e.daily.classList.toggle('hidden', !d);
+    if (!d) return;
+    const html = `<span class="st">${icon('flame')}${d.streak}</span><span class="dg${d.done ? ' ok' : ''}">${d.done ? icon('check') : ''}${d.text} <b>${d.done ? 'DONE' : d.v + '/' + d.n}</b></span>`;
+    if (e.daily._h !== html) {
+      e.daily._h = html;
+      e.daily.innerHTML = html;
+    }
+  }
+
   setMoney(v, canBuy) {
     const e = this.el;
     if (!e.walletVal) return;

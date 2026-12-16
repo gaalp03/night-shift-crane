@@ -194,7 +194,7 @@ test('06:00: after eight ships dawn comes up and the shift report has the night�
     assert.equal(r.goals, 1, 'exactly one next goal');
     assert.equal(r.teasers, 1, 'one story teaser');
     assert.match(r.card, /Night 2: /);
-    assert.match(r.tomorrow, /TOMORROW · (Weekly day \d: |A new daily challenge)/, 'tomorrow, from the weekly series: ' + r.tomorrow);
+    assert.match(r.tomorrow, /TOMORROW · Day \d reward .*\+\$\d+.* · (Weekly day \d: |A new daily challenge)/, 'tomorrow, from the weekly series: ' + r.tomorrow);
     assert.equal(r.ladder, 0, 'no login ladder');
     assert.equal(r.dawn, 1, 'dawn comes up');
     assert.ok(r.held, 'the next ship waits while the report is up');

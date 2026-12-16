@@ -993,7 +993,8 @@ export class Screens {
       add('', 'Workshop', 'wrench', () => app.openWorkshop('results'));
       add('.ghost.icon', '', 'home', () => app.quitToBoard(), 'ui_back');
     }
-    const el = this._mount('results', h('div.screen.dim', h('div.results-wrap.col', report, actions)));
+    const tomorrow = app.tomorrowText ? h('div.tomorrowline', { html: `${icon('gift')}<span>COME BACK TOMORROW · ${app.tomorrowText()}</span>` }) : null;
+    const el = this._mount('results', h('div.screen.dim', h('div.results-wrap.col', report, tomorrow, actions)));
     for (const b of actions.children) b.disabled = true;
 
     // ---- the reveal: rows tick in, stars get stamped, the total counts up (tap to hurry it along)

@@ -15,7 +15,8 @@ const defaults = () => ({
   settings: { music: 0.7, sfx: 0.9, quality: 'auto', shake: true, cabDefault: false, hints: true, flashes: true, controls: '', showFps: false, berth: '' },
   flags: { introSeen: false, tutorialDone: false, endlessSeen: false, checkSeen: false },
   story: { boxes: {}, opened: {}, ending: null },
-  login: { last: '', streak: 0, best: 0 }, // daily login streak (local calendar days)
+  login: { last: '', streak: 0, best: 0, pend: null, claimed: '' }, // daily login streak (local calendar days) + the day's unclaimed reward
+  dgoal: { date: '', id: '', v: 0, done: false }, // today's daily goal (returns.js)
   week: { key: '', best: 0, ships: 0 }, // this week's port record (Monday to Sunday, local)
   rigSetup: '', // 'steady' | 'fast' | '' (chosen after the second ship, switchable in the workshop)
   install: '', // first day played (YYYY-MM-DD), for return-day analytics // what became of each unlisted box (shift id -> outcome)
@@ -98,6 +99,13 @@ function sanitize(d) {
   d.endless.runs = num(d.endless.runs);
   d.login.streak = num(d.login.streak, 0, 9999);
   d.login.best = num(d.login.best, 0, 9999);
+  const P = d.login.pend;
+  if (P && (typeof P !== 'object' || !(Number(P.cash) > 0))) d.login.pend = null;
+  else if (P) P.cash = num(P.cash, 0, 5000);
+  d.dgoal.v = num(d.dgoal.v, 0, 1000);
+  const I = d.idlePend;
+  if (I && (typeof I !== 'object' || !(Number(I.cash) > 0))) d.idlePend = null;
+  else if (I) I.cash = num(I.cash, 0, 1e6);
   d.week.best = num(d.week.best);
   const st = d.settings;
   st.music = num(st.music, 0, 1, false);

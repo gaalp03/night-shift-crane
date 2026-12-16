@@ -6038,3 +6038,101 @@ body.hurry .dropbtn {
 #payout.out {
   opacity: 0;
 }
+
+/* ==================================================================== 2.23: daily return hooks */
+.shipcard .tomorrowline,
+.results-wrap .tomorrowline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  margin-top: 0.5em;
+  font-size: max(0.84em, 11.5px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ffd070;
+  text-align: center;
+}
+.shipcard .tomorrowline svg.ico,
+.results-wrap .tomorrowline svg.ico {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  fill: #ffd070;
+}
+/* streak + today's goal, under the wallet: small, never in the way */
+.dailychip {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.25em 0.6em;
+  font-size: max(0.74em, 11px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  white-space: nowrap;
+  max-width: 46vw;
+  overflow: hidden;
+}
+.dailychip.hidden {
+  display: none;
+}
+.dailychip .st {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15em;
+  color: #ffb347;
+  font-weight: 800;
+}
+.dailychip svg.ico {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+.dailychip .dg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dailychip .dg b {
+  color: #fff;
+}
+.dailychip .dg.ok {
+  color: #8ff0a0;
+}
+body.hud0 .dailychip {
+  display: none !important;
+}
+/* the welcome strip's streak row: seven pips, day 7 the big one */
+.strip .streakrow .pips {
+  display: flex;
+  gap: 0.2em;
+  flex: 1;
+}
+.strip .streakrow .pips i {
+  display: grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 0.3em;
+  font-style: normal;
+  font-size: 0.8em;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--dim);
+}
+.strip .streakrow .pips i.got {
+  background: rgba(126, 224, 138, 0.35);
+  color: #fff;
+}
+.strip .streakrow .pips i.now {
+  background: #ffb347;
+  color: #1a1206;
+  box-shadow: 0 0 0.5em rgba(255, 180, 70, 0.7);
+}
+.strip .streakrow .pips i.big {
+  outline: 0.1em solid #ffd070;
+}
+.strip .dgoalrow .gt {
+  flex: 1;
+  font-weight: 700;
+}

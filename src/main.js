@@ -37,6 +37,7 @@ import { WetShine } from './world/shine.js';
 import { Tug, Seabirds } from './world/harborlife.js';
 import { NOVELTIES, newOn, LIVERIES, liveryFor, nextWrinkles, sayWrinkles, addFeature, nightMod, applyNight, RUSH, rushMedal, rushShip, nightMedal, FIRE, contractsFor, contractProgress, dailyRushSeed, recordDailyRush } from './game/variety.js';
 import { weekly, weeklyBump, WEEKLY_PRIZE, WEEKLY_CASH } from './game/weekly.js';
+import { loginVisit, pendingReward, claimReward, tomorrowReward, streakReward, dailyGoal, bumpDailyGoal } from './game/returns.js';
 import { BLACK_ORDER, CLIFFHANGERS, episodeFor, SHIFT_OPEN, SHIFT_BEATS, CHECK_INTRO, LONG_INTRO, BLACK_BOXES, BLACKOUT, SMUGGLE_FOUND, epilogue, OPENING_CALL, OPENING_NOTED, NIGHT_TEASERS } from './game/story.js';
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +82,10 @@ const app = {
     return true; // the endless night is the main game now
   },
   /** Tonight's Shift opens once the first ship has sailed. */
+  /** "Come back tomorrow" (the results screens show it). */
+  tomorrowText() {
+    return tomorrowText();
+  },
   dailyUnlocked() {
     return !!save.data.flags.played || (save.data.shifts.s02 || {}).stars > 0;
   },
@@ -550,6 +555,7 @@ async function beginRun(level, opts = {}) {
     app.hud.build(level, s);
     app.hud.setMoney(save.data.money, app.canUpgrade());
     applyHudStage();
+    refreshDailyChip();
     // a brand-new operator's first five boxes are forgiving (and loud)
     const f = save.data.flags;
     if (f.rookie == null) f.rookie = f.played ? 5 : 0;
@@ -853,6 +859,7 @@ function showShipCard(s, e, cash) {
   const head = h('div.t1', { html: icon(e.complete ? 'check' : 'box') + (om ? `<span>ONE MORE · ${e.placed}/${e.quota}</span>` : `<span>NIGHT ${night} · ${e.placed}/${e.quota}<em> · Pier Seven</em></span>`) });
   const hour = h('div.hour', om ? `07:00 · overtime pay ${e.complete ? '+$' + fmtNum(om.cash) : 'missed'} · night ${night} next` : `${String((22 + k) % 24).padStart(2, '0')}:00 · ${SHIFT_SHIPS - k} ship${SHIFT_SHIPS - k === 1 ? '' : 's'} to 06:00`);
   const teaser = night === 1 && k === 1 ? h('div.teaser', 'Tomorrow’s box has a name on it.') : null;
+  const tomorrow = s.endless ? h('div.tomorrowline', { html: `${icon('gift')}<span>COME BACK TOMORROW · ${tomorrowText()}</span>` }) : null;
   // the card always ends on one named next goal, and this week's record
   const goal = cardGoal(s, e, cash);
   app._shipMoney0 = d.money;
@@ -928,7 +935,7 @@ function showShipCard(s, e, cash) {
   // this ship's own goal: met (and paid) or missed
   const sg = e.goal && e.goal.kind !== 'load' ? h('div.shipgoal' + (e.goal.done ? '.ok' : ''), { html: icon(e.goal.done ? 'check' : 'x') + `<span>${e.goal.text}</span><b>${e.goal.done ? '+$' + fmtNum(e.goal.reward) : 'missed'}</b>` }) : null;
   const vipRow = e.vip ? h('div.stormnext.vip', { html: icon('star') + `<span>${e.vip.won ? 'VIP ship full · triple bonus' : 'VIP ship not full · no VIP bonus'}</span>` }) : null;
-  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, paceRow || weekRow, acts);
+  const card = h('div.shipcard' + (e.complete ? '.good' : ''), head, hour, pay, stormRow, vipRow, sg, body || null, goalRow, teaser, tomorrow, paceRow || weekRow, acts);
   root.appendChild(card);
   // it never blocks: the card goes by itself when the next ship is alongside
   const watch = setInterval(() => {
@@ -1330,7 +1337,7 @@ function showShiftReport(s, e, cash, rep) {
     h('div.nextgoal', { html: icon(goal.icon) + `<span class="gt">${goal.text}</span>` + bar(goal.k, goal.k >= 1 ? ' ok' : '') }),
     h('div.teaser', `Night ${rep.night + 1}: ${teaser}`),
     dailyRow(),
-    h('div.tomorrowline', { html: `${icon('gift')}<span>TOMORROW · ${tw}</span>` }),
+    h('div.tomorrowline', { html: `${icon('gift')}<span>TOMORROW · ${tomorrowText()} · ${tw}</span>` }),
     rep.next && rep.next.length ? h('div.nextnight', { html: icon('star') + `<span>Next night: <b>${sayWrinkles(rep.next)}</b></span>` }) : null,
     weeklyRow(),
     h(
@@ -2027,6 +2034,7 @@ function bindSession(s) {
     else showShipCard(s, e, cash);
     // the weekly series: full ships, and the big ones
     if (e.complete) weeklyAdd('ships', 1);
+    if (e.complete) dailyGoalAdd(s, 'ships', 1);
     if ((e.vip && e.vip.won) || (e.storm && e.storm.won)) weeklyAdd('big', 1);
     // a new operator's HUD fills in one ship at a time
     if (s.endless && save.data.flags.hud < 3) {
@@ -2078,6 +2086,7 @@ function bindSession(s) {
   });
   s.on('shipIncoming', (e) => {
     app.hud.build(s.level, s);
+    refreshDailyChip();
     // (a rebuilt HUD starts with the Upgrade chip hidden: show the wallet's real state at once)
     app.hud.setMoney(save.data.money, app.canUpgrade());
     document.body.classList.toggle('stormship', !!e.def.storm);
@@ -2086,6 +2095,12 @@ function bindSession(s) {
   // ---- the night's variety (variety.js): goals, tags, rare events
   s.on('placed', (e) => {
     s._lastPlacedAt = s.elapsed;
+    if (e.pts > 0) {
+      dailyGoalAdd(s, 'locks', 1);
+      if (e.grade === 'perfect') dailyGoalAdd(s, 'perfect', 1);
+      if (e.cargo && e.cargo.type === 'heavy') dailyGoalAdd(s, 'heavy', 1);
+      if (s.combo >= 2) dailyGoalAdd(s, 'combo', s.combo);
+    }
     weeklyAdd('boxes', 1);
     if (e.grade === 'perfect') weeklyAdd('perfect', 1);
     if (s.combo >= 2) weeklyAdd('combo', s.combo);
@@ -2892,7 +2907,7 @@ async function boot() {
   setLoad(1, 'Ready');
   sdk.loadingStop();
   updatePort(false);
-  const idle = idleEarnings();
+  const idle = pendingIdle(idleEarnings());
   save.data.lastSeen = Date.now();
   save.commit();
   startAmbience();
@@ -2956,7 +2971,9 @@ async function boot() {
     analytics.startByteBrew(GAME_VERSION);
   });
   if (!app.touchMode && !save.data.flags.keysIntro) setTimeout(showKeysIntro, 600);
-  if (!first && (idle || login)) setTimeout(() => showWelcomeStrip(idle, login), 1500);
+  // (a reward a reload interrupted is still waiting: it shows again until it is claimed)
+  const reward = !first ? pendingReward(save.data) : null;
+  if (!first && (idle || login || reward)) setTimeout(() => showWelcomeStrip(idle, login, reward), 1500);
   else setTimeout(() => showBootStrip(), first ? 400 : 900);
   // outside analytics on the page (beyond the platform SDK): new players get a small, non-blocking note
   if (first && analytics.external()) setTimeout(showPrivacyNote, 2500);
@@ -3067,17 +3084,47 @@ function daysBetween(a, b) {
 
 // ====================================================================== returning players
 
-/** A new calendar day's first visit (counted for the welcome strip and analytics; nothing is granted). */
+/**
+ * A new calendar day's first visit: the streak goes on (or starts over after a missed day) and the
+ * day's reward waits to be claimed (returns.js). A brand-new player's first day pays nothing extra:
+ * the reward card starts on day 2.
+ */
 function dailyLogin(first) {
-  const L = (save.data.login = save.data.login || { last: '', streak: 0, best: 0 });
-  const today = todayKey();
-  if (L.last === today) return null;
-  L.streak = (L.streak || 0) + 1;
-  L.last = today;
-  L.best = Math.max(L.best || 0, L.streak);
+  const v = loginVisit(save.data, first, todayKey());
   save.flush();
-  if (first) return null;
-  return { day: L.streak };
+  return v ? { day: v.streak, reward: v } : null;
+}
+
+/** "Come back tomorrow": what day N+1 of the streak pays. */
+function tomorrowText() {
+  const t = tomorrowReward(save.data);
+  return `Day ${t.day} reward ${t.big ? 'BIG: +$' + fmtNum(t.cash) + ' + free upgrade' : '+$' + fmtNum(t.cash)}`;
+}
+
+/** The streak + daily goal chip in the HUD (from the second ship of a brand-new player on). */
+function refreshDailyChip() {
+  const s = app.session;
+  if (!app.hud || !app.hud.setDaily) return;
+  if (!s || s.attract || app.mode === 'menu' || (!save.data.flags.played && s.endless)) return app.hud.setDaily(null);
+  const g = dailyGoal(save.data, todayKey());
+  app.hud.setDaily({ streak: (save.data.login && save.data.login.streak) || 1, text: g.goal.text, v: g.v, n: g.goal.n, done: g.done });
+}
+
+/** Count towards today's goal; when it is met, pay it out with a little fanfare. */
+function dailyGoalAdd(s, stat, amount = 1) {
+  if (!s || s.attract) return;
+  const g = bumpDailyGoal(save.data, stat, amount, todayKey());
+  if (g) {
+    save.checkpoint();
+    app.after(0.8, () => {
+      app.juice.banner('DAILY GOAL', `${g.text} · +$${fmtNum(g.reward)}`, 2400);
+      audio.play('sting_levelup', { vol: 0.8 });
+      sdk.happytime();
+      earn(g.reward, null, 2);
+    }, s);
+    analytics.track('daily_goal_complete', { id: g.id, reward: g.reward, streak: (save.data.login && save.data.login.streak) || 0 });
+  }
+  refreshDailyChip();
 }
 
 /** Berth B (from the crane shop): every ship there carries one more box, and pays 25% more. */
@@ -3143,10 +3190,22 @@ function berthShip(def, s) {
 }
 
 /** Night crew + login bonus, shown over the running game (it never pauses or blocks). */
-function showWelcomeStrip(idle, login) {
+function showWelcomeStrip(idle, login, reward) {
   const root = $('strip');
   root.innerHTML = '';
   const total = idle ? idle.cash : 0;
+  const claimDaily = (rect) => {
+    const r = claimReward(save.data, UPGRADES, { pay: false });
+    if (!r) return;
+    earn(r.cash, { screen: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 3 }, r.day === 7 ? 4 : 2);
+    if (r.upgrade) {
+      save.checkpoint();
+      app.upgradesChanged({ id: r.upgrade.id, level: r.upgrade.level, cost: 0, free: 1 });
+      app.juice.toast({ text: `DAY 7 · free ${r.upgrade.name} upgrade`, kind: 'good', key: 'streak7', dur: 4200 });
+    }
+    audio.play('sting_levelup', { vol: 0.7 });
+    analytics.track('daily_reward_claim', { streak_day: r.day, streak: r.streak, cash: r.cash, upgrade: r.upgrade ? r.upgrade.id : '' });
+  };
   let done = false;
   const collect = async (double) => {
     if (done) return;
@@ -3158,15 +3217,30 @@ function showWelcomeStrip(idle, login) {
     }
     const k = double ? 2 : 1;
     const rect = card.getBoundingClientRect();
+    if (reward) claimDaily(rect);
     if (idle) save.data.stats.crew = (save.data.stats.crew || 0) + idle.boxes;
+    save.data.idlePend = null;
     if (total) earn(total * k, { screen: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     if (login) analytics.track('return_visit', { day: login.day });
-    if (idle) analytics.track('idle_collect', { boxes: idle.boxes, amount: idle.cash * k });
+    if (idle) {
+      analytics.track('idle_collect', { boxes: idle.boxes, amount: idle.cash * k });
+      analytics.track('offline_earnings_claim', { amount: idle.cash * k, hrs: Math.round(idle.hrs * 10) / 10, doubled: double ? 1 : 0 });
+    }
+    // (away cash is paid the moment it is collected; the save stamps it so a reload cannot pay twice)
+    save.checkpoint();
     card.classList.add('out');
     setTimeout(() => (root.innerHTML = ''), 320);
   };
   const rows = [];
-  if (idle) rows.push(h('div.row', { html: icon('truck') + `<span class="w">AWAY</span>${bar(idle.hrs / 8)}<span class="amt">+$${fmtNum(idle.cash)}</span>` }));
+  if (reward) {
+    const pips = Array.from({ length: 7 }, (_, i) => `<i class="${i + 1 < reward.day ? 'got' : i + 1 === reward.day ? 'now' : ''}${i === 6 ? ' big' : ''}">${i + 1}</i>`).join('');
+    rows.push(h('div.row.streakrow', { html: icon('flame') + `<span class="w">DAY ${reward.day}</span><span class="pips">${pips}</span><span class="amt">+$${fmtNum(reward.cash)}${reward.big ? ' +UP' : ''}</span>` }));
+  }
+  if (idle) rows.push(h('div.row', { html: icon('truck') + `<span class="w">WHILE YOU WERE AWAY</span>${bar(idle.hrs / 8)}<span class="amt">+$${fmtNum(idle.cash)}</span>` }));
+  {
+    const g = dailyGoal(save.data, todayKey());
+    rows.push(h('div.row.dgoalrow', { html: icon('trophy') + `<span class="w">TODAY</span><span class="gt">${g.goal.text} · ${g.done ? 'done' : g.v + '/' + g.goal.n}</span><span class="amt">+$${fmtNum(g.goal.reward)}</span>` }));
+  }
   // the weekly series: where it stands, and today's task
   rows.push(weeklyRow());
   const acts = h('div.acts');
@@ -3182,7 +3256,7 @@ function showWelcomeStrip(idle, login) {
       })
     );
   if (sdk.adsEnabled && total) acts.appendChild(h('button.btn.small.teal', { onclick: () => collect(true), html: icon('ad') + 'Collect ×2' }));
-  acts.appendChild(h('button.btn.small.primary', { onclick: () => collect(false), html: icon(total ? 'coin' : 'check') + (total ? 'Collect' : 'OK') }));
+  acts.appendChild(h('button.btn.small.primary', { onclick: () => collect(false), html: icon(total || reward ? 'coin' : 'check') + (total || reward ? 'Collect' : 'OK') }));
   // the daily challenge first: it is the reason to come back every day
   const daily = app.dailyUnlocked() ? dailyRow() : null;
   const card = h('div.strip', h('div.row', { html: `<b class="sthead">WELCOME BACK</b>` }), daily, ...rows, acts);
@@ -3232,6 +3306,24 @@ app.weekLine = () => {
 };
 
 /** What the night crew got done while the player was away (up to eight hours of it). */
+/**
+ * Away earnings wait in the save until they are collected: a reload before the Collect tap keeps them
+ * (one held amount, added to by later visits, never more than a full 8 hours' worth).
+ */
+function pendingIdle(fresh) {
+  const d = save.data;
+  const old = d.idlePend && d.idlePend.cash > 0 ? d.idlePend : null;
+  if (!fresh && !old) return null;
+  const cap = fresh ? (fresh.cash / Math.max(0.01, fresh.hrs)) * 8 : old.cash;
+  const out = {
+    cash: Math.round(Math.min(Math.max(cap, old ? old.cash : 0), (fresh ? fresh.cash : 0) + (old ? old.cash : 0))),
+    boxes: (fresh ? fresh.boxes : 0) + (old ? old.boxes : 0),
+    hrs: Math.min(8, (fresh ? fresh.hrs : 0) + (old ? old.hrs : 0)),
+  };
+  d.idlePend = out;
+  return out;
+}
+
 function idleEarnings() {
   const d = save.data;
   if (!d.lastSeen || !d.flags.played) return null;
@@ -3695,6 +3787,10 @@ function tick(raw) {
   updateOpening(raw);
   updateJobLine(raw);
   updateEarlyBar(raw);
+  if ((app._dchipT = (app._dchipT || 0) - raw) <= 0) {
+    app._dchipT = 0.5;
+    refreshDailyChip();
+  }
   dodgeToasts(raw);
   updateRushTag();
   if (app._powerDip > 0) {
